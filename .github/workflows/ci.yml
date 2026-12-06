@@ -61,7 +61,9 @@ jobs:
       # 一個版本失敗不要掐掉其他版本 —— 我們要知道是全滅還是只有某一版。
       fail-fast: false
       matrix:
-        os: [ubuntu-latest]
+        # 釘在 24.04（tshark 4.2，LTS）：ubuntu-latest 已移到 26.04，
+        # 其 tshark 4.6 的套件設定讀不了工作目錄下的 fixture（"don't have permission"）。
+        os: [ubuntu-24.04]
         python: ["3.11", "3.12", "3.13"]
         include:
           # macOS 是主要開發平台，跑一個版本驗證 Homebrew 路徑的 tshark 定位。
