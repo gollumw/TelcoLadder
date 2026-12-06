@@ -1,7 +1,9 @@
 # Design: policy chain, application mapping and subscriber binding for DPI troubleshooting
 
-Status: **proposal, not implemented.** Only section 2 describes code as it is
-today; everything else is a design for the owner to accept, change or reject.
+Status: **phases P1-P3 are implemented** (policy fields, `telcoladder policy`, `--app-list`); the acceptance record
+is [dpi-p1-p3-validation.md](dpi-p1-p3-validation.md). Section 2 describes the code *before* P1. The binding checks
+(scenario 3), the browser views and the MCP tools describe later phases (P4-P7): designed, not built. Where the
+implementation differs from the first sketch, the text below says what was built.
 
 ## 0. What this is for, in priority order
 
@@ -95,7 +97,8 @@ identifier lists lack `radius.3GPP_IMSI`, `radius.Calling_Station_Id`,
 `radius.User_Name`, and byte-typed prefix fields
 (`radius.Framed_IPv6_Prefix`, `diameter.Framed-IPv6-Prefix`, the GTPv2 PAA
 prefix). Rule and application names are not personal data, but they can name
-an operator's products — whether to pseudonymise them is owner decision 7.
+an operator's products. They are kept by default, because they are what is being debugged; pseudonymising them
+on request (`--pseudonymise-rule-names`) is planned with the binding phase's anonymiser work and is not built yet.
 
 ---
 
@@ -173,11 +176,11 @@ install is *not visible*, and C5 never fires for them.
 
 | Module | Change |
 |---|---|
-| `adapters/diameter.py` | add Sd (16777303) to `APPLICATIONS`; Gx/Sd/Gy: walk Charging-Rule-Install / Remove / Report, ADC-Rule-Install / Remove / Report from raw bytes (same `_walk_avps` as `Experimental-Result`, because the flattened rule-name list cannot say which names were installed and which removed); read `CC-Request-Type`, `CC-Request-Number`, `TDF-Application-Identifier`, `Framed-IP-Address`, `Called-Station-Id`; `Subscription-Id` type 1 → SUPI |
-| `adapters/sbi.py` | for `npcf-smpolicycontrol`: decision and report members through the existing `_json_members`; the SM-policy resource id as a new `IdKind.SM_POLICY_REF` (same shape as `SM_CONTEXT_REF`) |
-| `adapters/pfcp.py` | grouped IEs (Create / Update / Remove PDR, FAR, QER, URR; PDI; Activate / Deactivate Predefined Rules; Failed Rule ID) parsed from frame bytes where the flattened `ek` fields lose grouping — to be measured against `tshark -V` per IE in phase 1 |
+| `adapters/diameter.py` | *(built in P1)* add Sd (16777303) to `APPLICATIONS`; Gx/Sd/Gy: walk Charging-Rule-Install / Remove / Report, ADC-Rule-Install / Remove / Report from raw bytes (same `_walk_avps` as `Experimental-Result`, because the flattened rule-name list cannot say which names were installed and which removed); read `CC-Request-Type`, `CC-Request-Number`, `TDF-Application-Identifier`, `Framed-IP-Address`, `Called-Station-Id`; `Subscription-Id` type 1 → SUPI |
+| `adapters/sbi.py` | for `npcf-smpolicycontrol`: decision and report members through the existing `_json_members`; the SM-policy resource id as a new `IdKind.SM_POLICY_REF`. *Built:* the decision body is read from the raw DATA bytes (`http2.data.data`) rather than through `_json_members`, which flattens the nesting; the key is an exchange-class key (it pairs an update or delete with its create, like a stream id) so that no existing capture changes its flow count |
+| `adapters/pfcp.py` | grouped IEs (Create / Update / Remove PDR, FAR, QER, URR; PDI; Activate / Deactivate Predefined Rules; Failed Rule ID) *Built:* measured in P1 - `-T ek` does not keep IE grouping, so identifiers are read as per-message sets, Activate vs Deactivate Predefined Rules is told apart by the `pfcp.ie_type` order (and left unclassified if the counts disagree), and an Application ID is read from either of tshark's two fields (`application_id` / `application_id_str`). No frame-byte walking was needed |
 | `data/causes/` | `diameter_rule_failure_code.yaml` (Rule-Failure-Code), `diameter_pcc_rule_status.yaml`, names verbatim from `tshark -G values`; N7 failure codes are strings in the JSON and need no table |
-| `policychain.py` | **new**: ledger, joins, detections; consumes flows, adds no wire inference |
+| `policychain.py` | *(P2)* **new**: ledger, joins, detections; consumes flows, adds no wire inference |
 
 ---
 
@@ -211,7 +214,7 @@ hop, session count and first frame. Then:
 | # | Finding | Rule |
 |---|---|---|
 | A1 | **provisioned, not in the DPI list** | no byte-equal entry |
-| A2 | **spelling variant** | not byte-equal, but equal after a stated normalisation: case fold; trimmed whitespace; trailing NUL removed; `-` / `_` / `.` unified. Each finding names the normalisation that matched. Optionally, edit distance ≤ 2 is listed as a *possible* variant, never as a match (owner decision 5) |
+| A2 | **spelling variant** | not byte-equal, but equal after a stated normalisation: case fold; trimmed whitespace; trailing NUL removed; `-` / `_` / `.` unified. Each finding names the normalisation that matched. There is no edit-distance matching: a typo stays an A1 |
 | A3 | **kind mismatch** | byte-equal name, but provisioned as a different kind than the list says (e.g. sent as TDF-Application-Identifier, listed as predefined rule) |
 | A4 | **in the list, not provisioned in this capture** | worded as "not seen in this capture" — a capture covers the sessions it holds, not the network |
 | A5 | **provisioned and rejected** | the identifier is also in a C2/C3 finding (e.g. a Rule-Failure-Code naming an unknown rule) — the strongest evidence that the mismatch matters |
@@ -244,7 +247,7 @@ post-correlation module builds **binding intervals**.
 
 | Module | Change |
 |---|---|
-| `adapters/radius.py` | **new**: Accounting-Request (Start / Interim-Update / Stop / Accounting-On / Off), Accounting-Response, Access-Request / Accept / Reject (owner decision 3). Keys: `3GPP-IMSI` → SUPI; `Acct-Session-Id` → new `RADIUS_SESSION` scoped to the NAS; `3GPP-Charging-ID` + `3GPP-GGSN-Address` → new `CHARGING_ID`; a `RADIUS_TRANSACTION` pairing key (`SOLITARY`). `detail`: Framed-IP-Address, Framed-IPv6-Prefix, Delegated-IPv6-Prefix, Called-Station-Id, 3GPP-PDP-Type, 3GPP-RAT-Type, Acct-Delay-Time, Event-Timestamp, Acct-Terminate-Cause, NAS-IP-Address. Release: the Accounting-Response to a Stop. Cause table for Acct-Terminate-Cause from `tshark -G values` |
+| `adapters/radius.py` | **new**: Accounting-Request (Start / Interim-Update / Stop / Accounting-On / Off), Accounting-Response. Access-Request / Accept / Reject are not read: RADIUS scope is Accounting only. Keys: `3GPP-IMSI` → SUPI; `Acct-Session-Id` → new `RADIUS_SESSION` scoped to the NAS; `3GPP-Charging-ID` + `3GPP-GGSN-Address` → new `CHARGING_ID`; a `RADIUS_TRANSACTION` pairing key (`SOLITARY`). `detail`: Framed-IP-Address, Framed-IPv6-Prefix, Delegated-IPv6-Prefix, Called-Station-Id, 3GPP-PDP-Type, 3GPP-RAT-Type, Acct-Delay-Time, Event-Timestamp, Acct-Terminate-Cause, NAS-IP-Address. Release: the Accounting-Response to a Stop. Cause table for Acct-Terminate-Cause from `tshark -G values` |
 | `adapters/gtpv2.py` | PAA (only from an accepted Create Session Response — the request carries an all-zero address for dynamic allocation), PDN type, Charging ID → `CHARGING_ID` scoped to the PGW-C, MSISDN via `identity.msisdn_from_tbcd` |
 | `adapters/pfcp.py` | UE IP Address IE (v4, v6, prefix length, allocation flags), Network Instance, APN-DNN |
 | `adapters/naseps.py`, `adapters/nas5gs.py` | PDN address; IPv6 interface identifier (5G NAS hands over only the IID — the prefix arrives by Router Advertisement on the user plane) |
@@ -331,18 +334,23 @@ synthetic YAML / CSV files beside the captures.
 
 | Fixture | Content | Expected |
 |---|---|---|
-| `policy-gx-sx-normal` | CCR-I → CCA-I (one dynamic rule with Flow-Description, one predefined rule, one TDF-Application-Identifier) → Sx Establishment (matching SDF filter, Activate Predefined Rules, Application ID) → accepted; RAR remove → RAA → Sx Modification; CCR-T | 3 rules, every hop accepted, each rule linked to N4 by the evidence in 3.3; **0 findings**; latencies listed |
-| `policy-gx-sx-only` | same, without any GTPv2-C (Gx + Sx only) | joined by UE address + APN, labelled so |
+| `policy-gx-sx-normal` | Gx + Sx only, no GTPv2-C: CCR-I → CCA-I (one dynamic rule with Flow-Description, one predefined rule, one TDF-Application-Identifier) → Sx Establishment (matching SDF filter, Activate Predefined Rules, Application ID) → accepted; RAR remove → RAA → Sx Modification; CCR-T | 3 rules, every hop accepted, each rule linked to N4 by the evidence in 3.3, joined by UE address + APN and labelled so; **0 findings**; latencies listed |
 | `policy-rule-not-pushed` | RAR installs a rule, RAA success, no Sx Modification although the PFCP session is in the capture | C1 |
 | `policy-pfcp-rejected` | Sx Modification answered with a rule-creation failure cause and Failed Rule ID; CCR-U with Charging-Rule-Report inactive + Rule-Failure-Code | C2 and C3 |
-| `policy-raa-error` | RAA with Experimental-Result-Code (unknown session) | C2 with the cause entry |
+| `policy-raa-error` | RAA with Result-Code 5002 (unknown session id) | C2 with the cause entry |
 | `policy-unanswered` | RAR without RAA; Sx request without response | C4 ×2 |
 | `policy-name-drift` | predefined rule name on Gx differs from the N4 name in case and a trailing NUL | C6 with both byte strings |
 | `policy-mid-session` | capture starts with a CCR-U and a remove of a rule installed earlier | no C5 (*not visible*) |
-| `policy-n7-n4` | 5G: SMF → PCF create, 201 SmPolicyDecision (pccRules with appId), N4 Establishment with Application ID; update with `ruleReports` inactive | links by Application ID; C3 from N7 |
+| `policy-n7-n4-normal` | 5G: SMF → PCF create, 201 SmPolicyDecision (pccRules with appId), N4 Establishment with Application ID, update removes a rule, delete | links by Application ID; 0 findings |
+| `policy-n7-inactive` | update with `ruleReports` inactive and a failure code; a later update to an unknown association answered 404 | C3 from N7, C2 for the 404 |
+| `policy-n7-not-pushed`, `policy-n7-name-drift` | an update decision with no N4 request after it; N7 `appId` vs N4 Application ID in another case | C1; C6 |
+| `policy-cca-error` | CCA with an Experimental-Result-Code, no PFCP | C2 (and no C1: nothing to compare with) |
+| `policy-ledger` | remove of a never-installed rule; identical re-install; removed at the PCRF but not deactivated on N4 | C5 ×3 |
+| `policy-unanswered-decision` | RAR installs a rule, no RAA, nothing on N4 | C4 only |
+| `policy-ambiguous-join` | two PFCP sessions open for the same UE address and APN | not paired, ambiguity reported |
 | `policy-sd-adc` | Sd TSR/TSA with ADC rule install | Sd named; ADC rule in the ledger |
 
-**Scenario 2 — `appmap-*`** (reuse the scenario 1 captures, each with a list)
+**Scenario 2 — application lists** (`tests/fixtures/policy-common/lists/`, each compared with a scenario 1 capture)
 
 | List | Against | Expected |
 |---|---|---|
@@ -395,42 +403,35 @@ functions.
 
 | Phase | Scope | Tests | Days | Main risk |
 |---|---|---|---|---|
-| **P1 — policy fields** | Gx/Sd/Gy rule AVPs from raw bytes, Sd application, N7 decision / report members, PFCP grouped IEs, two cause tables, offline test | ~35 | 4 | PFCP grouped IEs: whether `ek` keeps grouping per IE must be measured first; if not, byte walking from `framebytes` doubles the PFCP work |
+| **P1 — policy fields** | Gx/Sd rule AVPs from raw bytes (Gy has no PCC rules and is not read), Sd application, N7 decision / report members, PFCP identifiers, two cause tables, offline test | ~35 | 4 | `ek` keeps no IE grouping (measured); handled by set-valued identifiers and the IE-type order |
 | **P2 — policy chain** | `policychain.py` ledger, joins, C1–C6, latencies, CLI `policy`, summary section, `policy-*` fixtures | ~35 | 5 | joining by UE address on Gx + Sx captures: false pairs when pools overlap — mitigated by APN scoping and reporting ambiguity |
-| **P3 — application mapping** | `appmap.py`, YAML / CSV loader, A1–A6, CLI `--app-list`, `appmap-*` lists | ~20 | 2 | normalisation rules that hide a real difference; kept explicit and named per finding |
+| **P3 — application mapping** | `appmap.py`, YAML / CSV loader, A1–A6, CLI `--app-list`, `apps-*` lists | ~20 | 2 | normalisation rules that hide a real difference; kept explicit and named per finding |
 | **P4 — browser for 1–2** | *Policy* and *Applications* views, ladder chips, local list upload, i18n zh_TW, user guide incl. offline section | ~15 | 4 | many rules × many sessions on one screen; paging like the packet list |
 | **P5 — binding sources** | RADIUS adapter, anonymiser coverage, GTPv2 / PFCP / NAS address fields, `CHARGING_ID`, `ipbinding.py` | ~35 | 4 | anonymiser missing a RADIUS attribute form (a leak path); Charging-ID reuse after a PGW restart |
 | **P6 — user plane and binding checks** | `userplane.py`, census reason, B1–B4, CLI `binding`, *Addresses* view, `binding-*` fixtures | ~40 | 6 | user-plane volume: the aggregate pass must not hold packets in memory; cost measured on a generated large file before it is on by default |
 | **P7 — optional MCP tools** | three tools over the same JSON | ~8 | 1 | none beyond keeping it opt-in |
 | **Total** | | **~190** | **~26** | |
 
-P1–P3 deliver the owner's first two priorities in the CLI (~11 days); P4 adds
+P1–P3 deliver the first two priorities (policy chain, application mapping) in the CLI (~11 days); P4 adds
 the browser; P5–P6 are scenario 3.
 
 ---
 
-## 9. Decisions for the owner
+## 9. Design choices
 
-1. **UE address as evidence, not a correlation key** (5.1), including for the
-   Gx + Sx policy join (3.2). Recommended: yes.
-2. **Rule-to-N4 links only by byte-equal names, Application ID and flow
-   description** (3.3), with everything else "not visible on the wire".
-   Recommended: yes — no similarity-based links.
-3. **RADIUS scope:** Accounting only, or Access-Request / Accept too.
-4. **Application list format:** the YAML / CSV columns in 4.1 — enough, or
-   does the DPI side need more fields (e.g. a DPI-side category to group
-   results)?
-5. **Edit-distance "possible variants"** in A2: show them, or only the named
-   normalisations.
-6. **`Subscription-Id` type 1 → SUPI on Gx / Gy:** changes existing
-   correlation (more joins). Recommended: yes, behind the flow-count check.
-7. **Rule and application names in `anonymize`:** keep them (they are what the
-   user is debugging) or pseudonymise on request (`--pseudonymise-rule-names`).
-8. **MCP for the new checks:** ship the optional tools (P7) or keep the new
-   checks CLI / browser only.
-9. **Default thresholds:** none (list every latency and gap with its value,
-   recommended) or project defaults.
-10. **User plane by default:** aggregated pass on below a measured size, opt-in
-    (`--user-plane`) above it.
-11. **Phase order:** P1 → P2 → P3 first as above, or the browser (P4) before
-    the application check.
+1. **A UE address is evidence, not a correlation key** (5.1), including for the Gx + Sx policy join (3.2). A
+   session is paired only when address, APN and time agree and exactly one candidate qualifies.
+2. **Rule-to-N4 links only by byte-equal names, Application ID and flow description** (3.3); everything else is
+   "not visible on the wire". No similarity-based links.
+3. **RADIUS scope is Accounting only** (Start / Interim-Update / Stop / Accounting-On / Off). Access-Request / Accept /
+   Reject are not read.
+4. **Application list format:** the `name`, `kind`, `dpi` columns of 4.1 are enough; `dpi` is shown and never compared.
+5. **A2 shows only named normalisations** (case, surrounding whitespace, trailing NUL, `-` `_` `.` as one separator).
+   There is no edit-distance matching.
+6. **`Subscription-Id` type 1 → SUPI on Gx:** built, after checking that no existing capture changes its flow count.
+7. **Rule and application names in `anonymize`:** kept by default; `--pseudonymise-rule-names` is planned and not built.
+8. **MCP for the new checks belongs to a later phase (P7).** Until then every check is complete in the CLI; none depends
+   on MCP, and none needs AI or the network.
+9. **No default thresholds:** every latency and gap is listed with its value; `--threshold HOP=SECONDS` decides what is slow.
+10. **User plane (P6):** the aggregated pass is on by default below a measured size and opt-in (`--user-plane`) above it.
+11. **Phase order:** P1 → P2 → P3, then the browser views (P4), then binding sources and checks (P5-P6), then MCP (P7).

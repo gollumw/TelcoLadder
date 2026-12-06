@@ -78,9 +78,7 @@ Reproduce: `telcoladder policy tests/fixtures/<capture>/capture.pcap --app-list 
 ### `Subscription-Id` type 1 -> SUPI: flow-count check
 
 Run on all 28 pre-existing fixtures before and after the change: **identical flow counts and identical message
-distribution per flow, 0 differences.** (`IdKind.SM_POLICY_REF` first shipped as a SESSION-class key and changed three
-fixtures - N7 delete exchanges became flows of their own; it is an EXCHANGE-class key now, like a stream id, and the
-comparison above is of the shipped state.)
+distribution per flow, 0 differences.** (`IdKind.SM_POLICY_REF` is an exchange-class key, like a stream id, so that N7 associations do not create flows of their own.)
 
 ## Mutation checks
 
@@ -91,7 +89,7 @@ Each change was applied to the code, the named test file run, and the file resto
 | Gx `Charging-Rule-Remove` read as an install | `test_policy_fields.py` | reddened |
 | PFCP Activate / Deactivate not told apart | `test_policy_fields.py` | reddened |
 | pair Gx to N4 without comparing the APN | `test_policychain.py` | reddened |
-| C1 also asked for decisions nobody acknowledged | `test_policychain.py` | reddened (after adding `policy-unanswered-decision`; it **survived** before that capture existed) |
+| C1 also asked for decisions nobody acknowledged | `test_policychain.py` | reddened (`policy-unanswered-decision` exists for this mutation) |
 | C5 fires on a capture that starts mid-session | `test_policychain.py` | reddened |
 | link a rule to N4 by "any later request" instead of a stated name | `test_policychain.py` | reddened |
 | compare list names case-insensitively by default | `test_appmap.py` | reddened (`apps-case` stops reporting A2) |
