@@ -815,4 +815,14 @@ CATALOG: dict[str, str] = {
         '把 - _ . 視為同一種分隔符',
     'never pushed to N4 (C1)':
         '從未推到 N4（C1）',
+    'not paired with a PFCP session':
+        '沒有配到 PFCP 會話',
+    'no accepted decision to push':
+        '沒有已被接受的決策需要推送',
+    'no Gx / N7 session is paired with this PFCP session':
+        '沒有任何 Gx／N7 會話與這個 PFCP 會話配對',
+    'This capture has no policy session {id}.':
+        '這份擷取檔沒有政策會話 {id}。',
+    'The list was not accepted:':
+        '這份清單沒有被接受：',
 }

@@ -1076,7 +1076,64 @@ def _session_not_visible(s: PolicySession, n4: N4Session | None) -> None:
         s.not_visible.append(_("the capture starts after this session did; rules installed before it are not visible"))
 
 
+
+CHIPS_ON_EVENT = 5
+
+
+# ── the ladder of one policy session, and rule chips on its rows ─────
+
+
+def session_messages(report: PolicyReport, session_id: str) -> list[Message] | None:
+    """The messages of one policy session, plus its paired PFCP session: the ladder of the chain."""
+    n4s = {n.id: n for n in report.n4_sessions}
+    for s in report.sessions:
+        if s.id == session_id:
+            n4 = n4s.get(s.join.n4) if s.join.n4 else None
+            return list(s.messages) + (list(n4.messages) if n4 else [])
+    for n in report.n4_sessions:
+        if n.id == session_id:
+            return list(n.messages)
+    return None
+
+
+# ── rule chips on the ladder ─────────────────────────────────────────
+
+_ACTION_ORDER = {"install": 0, "activate": 1, "remove": 2, "deactivate": 3, "report": 4}
+
+
+def _chip(action: str, kind: str, name: bytes, *, status: str | None = None, failure: str | None = None,
+          app_id: bytes | None = None) -> dict[str, Any]:
+    chip: dict[str, Any] = {"action": action, "kind": kind, "name": escape(name)}
+    if app_id is not None:
+        chip["app"] = escape(app_id)
+    if status:
+        chip["status"] = status
+    if failure:
+        chip["failure"] = failure
+    return chip
+
+
+def message_chips(m: Message) -> list[dict[str, Any]]:
+    """Every rule, application and decision a policy message carries, in a stable order."""
+    facts = m.policy
+    if facts is None:
+        return []
+    chips = [_chip(i.action, i.kind, i.name, status=i.status, failure=i.failure, app_id=i.app_id)
+             for i in facts.items]
+    chips += [_chip("application", "pfcp-app-id", a) for a in facts.app_ids]
+    return chips
+
+
+def event_policy(m: Message) -> dict[str, Any] | None:
+    """What the ladder row for `m` says about policy: the count and the first few chips."""
+    chips = message_chips(m)
+    if not chips:
+        return None
+    return {"total": len(chips), "chips": chips[:CHIPS_ON_EVENT]}
+
+
 __all__ = [
     "Finding", "Hop", "Join", "N4Session", "NORMALISATIONS", "Observed", "PolicyReport", "PolicySession",
-    "RuleLedger", "SEPARATORS", "build", "escape", "has_unusual_bytes", "match_after_normalising",
+    "RuleLedger", "SEPARATORS", "build", "escape", "event_policy", "has_unusual_bytes", "match_after_normalising",
+    "message_chips", "session_messages",
 ]

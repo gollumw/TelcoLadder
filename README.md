@@ -224,7 +224,7 @@ Each of these is a fixture in `tests/fixtures/` you can run yourself.
 - **Reads Diameter through the DRA**: S6a/S6d, Cx/Dx, Sh, Rx, Gx, Sd, SWx and S6b,
   roles from who initiates which command, a request seen on both sides of a
   relay shown as one transaction with two hops, a relayed failure counted once.
-- **Traces the policy chain, offline** (`telcoladder policy`): what the PCRF / PCF decided over Gx, Sd or N7, whether
+- **Traces the policy chain, offline** (`telcoladder policy`, and the *Policy* and *Applications* tabs of the browser): what the PCRF / PCF decided over Gx, Sd or N7, whether
   the PGW-U / UPF was told over Sx / N4, where it stopped, and whether the names provisioned exist in your DPI's own
   application list. A rule is linked to N4 only by a byte-equal name, application ID or flow description; a UE
   address pairs sessions as evidence, never as a key.

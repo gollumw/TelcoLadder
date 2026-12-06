@@ -61,6 +61,15 @@ import {
   type CallRow,
   type Calls,
   type DecodeAsState,
+  type AppMapResult,
+  type PolicyChipPage,
+  type PolicyFinding,
+  type PolicyHop,
+  type PolicyPage,
+  type PolicyRule,
+  type PolicySessionDetail,
+  type PolicySessionRow,
+  type PolicyStage,
   type DiameterFlowRow,
   type Ipsec,
   type DiameterFlows,
@@ -400,6 +409,68 @@ export function apiSource(sid: string | null): DataSource {
       return toDiameterFlows(body);
     },
 
+    async loadPolicy(offset: number, limit: number, code: string): Promise<PolicyPage> {
+      const q = new URLSearchParams({ offset: String(offset), limit: String(limit) });
+      if (code) q.set("code", code);
+      const body = await getJson<PolicyPageJson & { ready: boolean }>(`/api/${need()}/policy?${q}`);
+      if (!body.ready) throw new NotConnectedError(t("Analysis has not finished yet."));
+      return toPolicyPage(body);
+    },
+
+    async loadPolicySession(id: string, rulesOffset: number): Promise<PolicySessionDetail> {
+      const q = new URLSearchParams({ session: id, rules_offset: String(rulesOffset), rules_limit: String(RULES_WINDOW) });
+      const body = await getJson<PolicyDetailJson & { ready: boolean }>(`/api/${need()}/policy?${q}`);
+      if (!body.ready) throw new NotConnectedError(t("Analysis has not finished yet."));
+      return toPolicyDetail(body);
+    },
+
+    async loadPolicyLadder(id: string): Promise<CallFlow> {
+      const body = await getJson<{
+        wire: boolean;
+        domains_uncorrelated: TelecomDomain[];
+        participants: CallFlowParticipant[];
+        events: CallFlowEventJson[];
+        procedures?: CallFlowProcedureJson[];
+        connections?: RadioConnectionJson[];
+        behaviors?: Parameters<typeof toBehaviorRecord>[0][];
+      }>(`/api/${need()}/callflow?policy=${encodeURIComponent(id)}`);
+      return {
+        wire: body.wire,
+        uncorrelatedDomains: body.domains_uncorrelated ?? [],
+        participants: body.participants ?? [],
+        events: (body.events ?? []).map((e) => toCallFlowEvent(e, id)),
+        procedures: (body.procedures ?? []).map(toCallFlowProcedure),
+        connections: (body.connections ?? []).map(toRadioConnection),
+        behaviors: (body.behaviors ?? []).map(toBehaviorRecord),
+      };
+    },
+
+    async loadPolicyRules(frame: number, offset: number): Promise<PolicyChipPage> {
+      const body = await getJson<{ total: number; offset: number; chips: PolicyChipPage["chips"] }>(
+        `/api/${need()}/policy-rules?frame=${frame}&offset=${offset}&limit=${CHIP_WINDOW}`,
+      );
+      return { total: body.total, offset: body.offset, chips: body.chips ?? [] };
+    },
+
+    async loadAppMap(offset: number, verdict: string): Promise<AppMapResult> {
+      const q = new URLSearchParams({ offset: String(offset), limit: String(APP_WINDOW) });
+      if (verdict) q.set("verdict", verdict);
+      const body = await getJson<AppMapJson & { ready: boolean }>(`/api/${need()}/appmap?${q}`);
+      if (!body.ready) throw new NotConnectedError(t("Analysis has not finished yet."));
+      return toAppMap(body);
+    },
+
+    async setAppList(name: string, text: string): Promise<AppMapResult> {
+      // 清單是使用者在頁面裡選的本機檔案；只送到這台機器上的這個程序（記憶體內，不落地）。
+      const body = await postForm<AppMapJson & { ready: boolean }>(`/api/${need()}/appmap`, { name, text });
+      return toAppMap(body);
+    },
+
+    async clearAppList(): Promise<AppMapResult> {
+      const body = await postForm<AppMapJson & { ready: boolean }>(`/api/${need()}/appmap`, { clear: "1" });
+      return toAppMap(body);
+    },
+
     async loadDiameterFlow(handle: string): Promise<DiameterFlowRow> {
       const body = await getJson<DiameterFlowsJson & { ready: boolean }>(
         `/api/${need()}/diameter-flows?flow=${encodeURIComponent(handle)}`,
@@ -502,6 +573,123 @@ export function apiSource(sid: string | null): DataSource {
     decodeNote(): string | null {
       return lastDecodeNote;
     },
+  };
+}
+
+// ── 政策鏈路與應用對應：只翻欄位名，不算任何數字 ────────────────────────
+
+/** 一次取幾條規則／幾個標記／幾筆識別名稱。與封包清單同一條紀律：永遠是視窗，不是全部。 */
+export const RULES_WINDOW = 25;
+export const CHIP_WINDOW = 50;
+export const APP_WINDOW = 100;
+
+interface PolicyStageJson { stage: PolicyStage["stage"]; status: PolicyStage["status"]; frames: number[]; hops: number; max_seconds: number | null; why: string | null }
+interface PolicyFindingJson { code: PolicyFinding["code"]; frames: number[]; summary: string; session: string; detail?: Record<string, unknown> }
+interface PolicyRowJson {
+  id: string; interface: string; kind: "policy" | "pfcp"; supi: string | null; ue_ipv4: string | null; apn: string | null;
+  frames: [number, number]; paired_with: string | null; rules: number; chain: PolicyStageJson[]; findings: PolicyFindingJson[];
+}
+interface PolicyPageJson {
+  present: boolean;
+  totals: { sessions: number; pfcp_sessions: number; rows: number; with_findings: number; findings: Record<string, number> };
+  matched: number; offset: number; limit: number; code: string; sessions: PolicyRowJson[]; not_visible: string[];
+  application_list: { source: string; entries: number } | null;
+}
+interface PolicyHopJson {
+  hop: string; request_frame: number; answer_frame: number | null; request: string; answer: string | null;
+  seconds: number | null; outcome: PolicyHop["outcome"];
+}
+interface PolicyRuleJson {
+  name: string; kind: string; n4: string; linked_by: string[];
+  events: Array<{ stage: string; hop: string; frame: number; outcome: string | null; text: string }>;
+}
+interface PolicyDetailJson {
+  kind: "policy" | "pfcp"; id: string; interface: string; supi: string | null; ue_ipv4: string | null; apn: string | null;
+  frames: [number, number]; start_in_capture: boolean;
+  enforcement: { pfcp_session: string | null; joined_by: string | null; ambiguous_with: string[]; why_not: string | null };
+  chain: PolicyStageJson[]; hops: PolicyHopJson[]; n4_hops: PolicyHopJson[]; findings: PolicyFindingJson[];
+  rules_total: number; rules_offset: number; rules: PolicyRuleJson[]; not_visible: string[];
+}
+
+const toStage = (s: PolicyStageJson): PolicyStage => ({
+  stage: s.stage, status: s.status, frames: s.frames ?? [], hops: s.hops, maxSeconds: s.max_seconds, why: s.why,
+});
+const toFinding = (f: PolicyFindingJson): PolicyFinding => ({
+  code: f.code, frames: f.frames, summary: f.summary, session: f.session, ...(f.detail ? { detail: f.detail } : {}),
+});
+const toHop = (h: PolicyHopJson): PolicyHop => ({
+  hop: h.hop, requestFrame: h.request_frame, answerFrame: h.answer_frame, request: h.request, answer: h.answer,
+  seconds: h.seconds, outcome: h.outcome,
+});
+const toRule = (r: PolicyRuleJson): PolicyRule => ({
+  name: r.name, kind: r.kind, n4: r.n4, linkedBy: r.linked_by ?? [], events: r.events ?? [],
+});
+const toRow = (r: PolicyRowJson): PolicySessionRow => ({
+  id: r.id, interface: r.interface, kind: r.kind, supi: r.supi, ueIpv4: r.ue_ipv4, apn: r.apn, frames: r.frames,
+  pairedWith: r.paired_with, rules: r.rules, chain: r.chain.map(toStage), findings: r.findings.map(toFinding),
+});
+
+function toPolicyPage(b: PolicyPageJson): PolicyPage {
+  return {
+    present: b.present,
+    totals: {
+      sessions: b.totals?.sessions ?? 0, pfcpSessions: b.totals?.pfcp_sessions ?? 0, rows: b.totals?.rows ?? 0,
+      withFindings: b.totals?.with_findings ?? 0, findings: b.totals?.findings ?? {},
+    },
+    matched: b.matched ?? 0, offset: b.offset ?? 0, limit: b.limit ?? 0, code: b.code ?? "",
+    sessions: (b.sessions ?? []).map(toRow), notVisible: b.not_visible ?? [], applicationList: b.application_list ?? null,
+  };
+}
+
+function toPolicyDetail(b: PolicyDetailJson): PolicySessionDetail {
+  return {
+    kind: b.kind, id: b.id, interface: b.interface, supi: b.supi, ueIpv4: b.ue_ipv4, apn: b.apn, frames: b.frames,
+    startInCapture: b.start_in_capture,
+    enforcement: {
+      pfcpSession: b.enforcement.pfcp_session, joinedBy: b.enforcement.joined_by,
+      ambiguousWith: b.enforcement.ambiguous_with ?? [], whyNot: b.enforcement.why_not,
+    },
+    chain: b.chain.map(toStage), hops: b.hops.map(toHop), n4Hops: b.n4_hops.map(toHop), findings: b.findings.map(toFinding),
+    rulesTotal: b.rules_total, rulesOffset: b.rules_offset, rules: b.rules.map(toRule), notVisible: b.not_visible ?? [],
+  };
+}
+
+interface AppMapJson {
+  list: { source: string; entries: number } | null;
+  findings_total: number;
+  counts: Record<string, number>;
+  findings?: Array<{
+    code: AppMapResult["findings"][number]["code"]; identifier: string; kind: string; hops?: string[];
+    first_frame?: number; session_ids?: string[]; list_line?: number; summary: string;
+  }>;
+  matched: number; offset: number;
+  identifiers: Array<{
+    name: string; kind: string; hops: string[]; first_frame: number; frames: number[]; sessions: number;
+    session_ids: string[]; verdict: string | null; flags: string[];
+    matched_entry: { name: string; kind: string; dpi: string; line: number } | null; normalised_by: string[];
+  }>;
+  not_seen_in_capture: Array<{ name: string; kind: string; dpi: string; line: number }>;
+  not_seen_total?: number;
+}
+
+function toAppMap(b: AppMapJson): AppMapResult {
+  return {
+    list: b.list,
+    findingsTotal: b.findings_total ?? 0,
+    counts: b.counts ?? {},
+    matched: b.matched ?? 0,
+    offset: b.offset ?? 0,
+    identifiers: (b.identifiers ?? []).map((i) => ({
+      name: i.name, kind: i.kind, hops: i.hops, firstFrame: i.first_frame, frames: i.frames, sessions: i.sessions,
+      sessionIds: i.session_ids ?? [], verdict: i.verdict, flags: i.flags ?? [], matchedEntry: i.matched_entry,
+      normalisedBy: i.normalised_by ?? [],
+    })),
+    notSeen: b.not_seen_in_capture ?? [],
+    notSeenTotal: b.not_seen_total ?? (b.not_seen_in_capture ?? []).length,
+    findings: (b.findings ?? []).map((f) => ({
+      code: f.code, identifier: f.identifier, kind: f.kind, hops: f.hops, firstFrame: f.first_frame,
+      sessionIds: f.session_ids, listLine: f.list_line, summary: f.summary,
+    })),
   };
 }
 

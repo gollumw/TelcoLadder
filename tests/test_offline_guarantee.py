@@ -63,7 +63,7 @@ def test_no_engine_module_imports_a_library_that_can_open_a_connection():
 
 def test_the_policy_modules_import_only_the_standard_library_yaml_and_this_package():
     stdlib = set(sys.stdlib_module_names)
-    for name in ("policychain.py", "policyreport.py", "appmap.py"):
+    for name in ("policychain.py", "policyreport.py", "appmap.py", "policyview.py"):
         for module in _imports((PACKAGE / name).read_text(encoding="utf-8")):
             top = module.split(".")[0]
             assert top in stdlib or top in ("telcoladder", "yaml", "__future__"), (name, module)
@@ -99,3 +99,19 @@ def test_the_server_binds_to_the_loopback_address_by_default():
     from telcoladder.web import DEFAULT_HOST
 
     assert DEFAULT_HOST == "127.0.0.1"
+
+
+def test_the_application_list_is_read_in_the_page_and_goes_only_to_the_local_api():
+    web = REPO / "web" / "src"
+    sources = {p.name: p.read_text(encoding="utf-8") for p in
+               (web / "components" / "ApplicationsView.tsx", web / "data" / "usePolicy.ts", web / "data" / "apiSource.ts")}
+    # read in the page, not by a server-side path
+    assert "file.text()" in sources["ApplicationsView.tsx"]
+    # the only place the list leaves the page is one relative request to this server's own API
+    assert "postForm<AppMapJson & { ready: boolean }>(`/api/${need()}/appmap`" in sources["apiSource.ts"]
+    for name, text in sources.items():
+        assert re.search(r"https?://", text) is None, name
+    # and the server keeps it in memory: policyview never opens, writes or deletes a file
+    code = (PACKAGE / "policyview.py").read_text(encoding="utf-8")
+    for call in ("open(", "write_text", "write_bytes", "mkdir", "unlink", "shutil"):
+        assert call not in code, call

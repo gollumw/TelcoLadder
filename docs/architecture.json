@@ -55,6 +55,7 @@
   "plugins",
   "policychain",
   "policyreport",
+  "policyview",
   "prefilter",
   "probe",
   "procedures",

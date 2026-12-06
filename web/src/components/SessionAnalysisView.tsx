@@ -9,8 +9,9 @@ import { CHAIN_STEP_LABEL, INTENT_LABEL, LATENCY_LABEL } from "@/lib/behaviorLab
 import { isSlow, useKpiThresholds } from "@/lib/kpiThresholds";
 import { SettingsModal } from "./SettingsModal";
 import { ProtocolTree } from "./ProtocolTree";
+import { Pager } from "./PolicyParts";
 import type { BehaviorRecord, CallFlowEvent, CorrelationEntry, ProtocolNode, RawPacket, SessionIdentity, TelecomDomain } from "@/lib/types";
-import type { CallFlowParticipant, CallFlowProcedure, RadioConnection } from "@/data/source";
+import type { CallFlowParticipant, CallFlowProcedure, PolicyChipPage, RadioConnection } from "@/data/source";
 
 /**
  * 泳道**樣式**表。注意這不是泳道清單 —— 清單由資料決定。
@@ -254,6 +255,7 @@ export function SessionAnalysisView({
   onViewInDataMining,
   backLabel,
   onLoadMermaid,
+  onLoadPolicyRules,
 }: {
   supi: string | null;
   /** `supi` 給人看的形式（沒有 SUPI 的訂戶是 `5G-S-TMSI …`）。 */
@@ -289,6 +291,8 @@ export function SessionAnalysisView({
   onViewInDataMining: (frame: number) => void;
   /** 這個訂戶的 Mermaid 文字（後端用 CLI 同一個繪製產生）。沒有就不顯示「複製 Mermaid」。 */
   onLoadMermaid?: () => Promise<string>;
+  /** 一則政策訊息的規則標記，一個視窗（`/policy-rules`）。梯形圖列只帶前幾個，其餘一頁一頁取。 */
+  onLoadPolicyRules?: (frame: number, offset: number) => Promise<PolicyChipPage>;
 }) {
   useLang(); // 換語言時重新渲染 —— t() 讀的是模組層級的狀態
   const [domain, setDomain] = useState<TelecomDomain | "ALL">("ALL");
@@ -1581,6 +1585,12 @@ export function SessionAnalysisView({
                       )}
                       <text x={LANE_MARGIN + (activeLanes.length - 1) * LANE_GAP + 14} y={y + 4} fontSize={10} style={{ fill: "rgb(var(--fg-dim))" }} className="select-none font-mono">
                         {event.interfaceName}
+                        {/* 這則訊息帶著幾個規則／應用／決策標記（點選後在右側列出，一頁一頁）。 */}
+                        {event.policy && (
+                          <tspan style={{ fill: "var(--ladder-label-selected)" }} fontWeight={700}>
+                            {"  ◆"}{event.policy.total}
+                          </tspan>
+                        )}
                         {/* **只標超過門檻的**。每一列都標等於沒有標 ——
                             這一欄要一眼就看得出「哪裡卡住了」。3GPP 的 timer
                             逾時是秒級的，隔了兩秒才回應多半不是網路慢。 */}
@@ -1788,6 +1798,14 @@ export function SessionAnalysisView({
                     沒有出現在瀏覽器上：後端送的是一條 fallback 鏈，而出處
                     永遠有值，所以白話永遠取不到（T-LADDER-CAUSE）。
                     CLI 的 summarize 一直印得出來，兩個表面因此不一致。 */}
+                {selectedEvent.policy && (
+                  <PolicyMarksPanel
+                    key={selectedEvent.frameNumber}
+                    frame={selectedEvent.frameNumber}
+                    marks={selectedEvent.policy}
+                    onLoad={onLoadPolicyRules}
+                  />
+                )}
                 {selectedEvent.causeExplanation && (
                   <div className="mb-2 rounded border border-signal-red-border bg-signal-red-bg p-2 text-[11px] leading-relaxed text-fg-muted">
                     <p>{selectedEvent.causeExplanation}</p>
@@ -1945,5 +1963,84 @@ function MatrixRow({ label, value, source, uncaptured }: { label: string; value:
       <td className={cn("py-1.5 pr-2 font-mono tabular-nums", uncaptured ? "italic text-fg-dim" : "text-fg")}>{value}</td>
       <td className="py-1.5 text-fg-dim font-mono">{source}</td>
     </tr>
+  );
+}
+
+
+const CHIP_STYLE: Record<string, string> = {
+  install: "border-signal-mint-border bg-signal-mint-bg text-signal-mint",
+  activate: "border-signal-mint-border bg-signal-mint-bg text-signal-mint",
+  remove: "border-signal-amber-border bg-signal-amber-bg text-signal-amber",
+  deactivate: "border-signal-amber-border bg-signal-amber-bg text-signal-amber",
+  report: "border-signal-cyan-border bg-signal-cyan-bg text-signal-cyan",
+  application: "border-border bg-surface-1 text-fg-muted",
+};
+
+const CHIP_ACTION: Record<string, string> = {
+  install: "install",
+  activate: "activate",
+  remove: "remove",
+  deactivate: "deactivate",
+  report: "report",
+  application: "application",
+};
+
+/**
+ * 一則政策訊息帶的規則／應用／決策標記。梯形圖的事件只帶前幾個；超過就一頁一頁向後端要
+ * （與封包清單同一條規模紀律 —— 一個決策可以一次裝上任意多條規則，不能全塞進一個畫面）。
+ */
+function PolicyMarksPanel({
+  frame,
+  marks,
+  onLoad,
+}: {
+  frame: number;
+  marks: NonNullable<CallFlowEvent["policy"]>;
+  onLoad?: (frame: number, offset: number) => Promise<PolicyChipPage>;
+}) {
+  const WINDOW = 50;
+  const [offset, setOffset] = useState(0);
+  const [page, setPage] = useState<PolicyChipPage | null>(null);
+  const [failed, setFailed] = useState(false);
+  const paged = marks.total > marks.chips.length && onLoad !== undefined;
+  useEffect(() => {
+    if (!paged) return;
+    let cancelled = false;
+    setFailed(false);
+    onLoad!(frame, offset)
+      .then((p) => {
+        if (!cancelled) setPage(p);
+      })
+      .catch(() => {
+        if (!cancelled) setFailed(true);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [paged, onLoad, frame, offset]);
+  const chips = paged && page && page.offset === offset ? page.chips : marks.chips;
+  return (
+    <div className="mb-2 rounded border border-border bg-surface-1 p-2 text-[11px]" data-testid="policy-marks">
+      <p className="font-semibold text-fg-dim">{t("Rules, applications and decisions in this message ({n})", { n: marks.total })}</p>
+      <div className="mt-1 flex flex-wrap gap-1">
+        {chips.map((chip, i) => (
+          <span
+            key={`${chip.action}-${chip.name}-${i}`}
+            className={cn("rounded border px-1.5 py-0.5 font-mono", CHIP_STYLE[chip.action] ?? CHIP_STYLE.application)}
+            title={[chip.kind, chip.app && `app ${chip.app}`, chip.status, chip.failure && `failure ${chip.failure}`].filter(Boolean).join(" · ")}
+          >
+            {t(CHIP_ACTION[chip.action] ?? "application")} {chip.name}
+            {chip.app && <span className="opacity-70"> · {chip.app}</span>}
+            {chip.status && <span className="opacity-70"> · {chip.status}{chip.failure ? ` ${chip.failure}` : ""}</span>}
+          </span>
+        ))}
+      </div>
+      {paged && (
+        <div className="mt-2">
+          <Pager offset={offset} limit={WINDOW} total={marks.total} onChange={setOffset} what={t("marks")} />
+          {failed && <p className="mt-1 text-signal-amber">{t("The next window could not be loaded.")}</p>}
+        </div>
+      )}
+    </div>
   );
 }

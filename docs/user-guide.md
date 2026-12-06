@@ -1297,6 +1297,48 @@ Application mapping against apps-case.yaml (2 entries)
     nearest entry VOIP-APP-01 (separators - _ . unified)
 ```
 
+### In the browser: the Policy and Applications views
+
+`telcoladder serve` shows the same facts in two more tabs, **Policy** and **Applications**. Everything below is
+computed by the same code as the command line; the page only lays it out.
+
+**Policy** lists one row per chain. A chain is three boxes - *Decision* (what the PCRF / PCF decided over Gx, Sd or
+N7), *Pushed to N4* (whether a PFCP Establishment / Modification followed) and *Enforced* (what the PGW-U / UPF
+answered) - and each box says what the capture shows: accepted (green), rejected or never pushed (red), no answer or a
+name that differs (amber), or **not visible** (dashed). A dashed box is a limit of the capture - no PFCP session in it,
+an ambiguous join, an interface that is not programmed over N4 - never a fault. Each box also names its slowest hop as
+a measured number; the page never calls a number slow.
+
+![The Policy view on policy-pfcp-rejected](images/policy-list.png)
+
+The findings C1-C6 sit on the row as chips (`C2 #8`: finding and frame). Click a chip, or a box, and the chain opens
+with the ladder at that frame; the **Packet** button beside a finding goes to the packet in the Packets tab. An opened
+chain lists every hop with both frames and its latency, every rule from decision to enforcement (a hollow dot is a
+stage the capture does not show for that rule), and what is not visible. The filter buttons narrow the list to one
+finding code, to chains with findings, or to chains without any.
+
+![An opened chain, with the ladder at the rejected frame](images/policy-detail.png)
+
+On the ladder, a message that carries rules, applications or decisions shows `◆n` on its row; selecting it lists them as
+chips (`install gold-pass-std`, `report gaming-detect · INACTIVE 14`). A decision can install any number of rules, so
+the row carries the first few and the panel pages through the rest, 50 at a time. The chain list and the rule ledger
+page the same way: a window and the capture-wide total, like the packet list.
+
+**Applications** compares the names the core provisioned with your DPI's list (the format above). Choose a YAML or CSV
+file with **Choose a list...**: the page reads it, hands it to the `telcoladder serve` process on your machine, which
+keeps it in memory for that session only. It is not written to disk and not sent anywhere. The result is the A1-A6
+table of the command line, with a **Ladder** and a **Packet** button on every identifier. A list that is refused is
+refused with its line numbers, exactly as `--app-list` does, and the previous list stays in force. Without a list the
+tab only lists what the core provisioned.
+
+![The Applications view against apps-missing.yaml](images/applications.png)
+
+The screenshots above were produced by running `telcoladder serve` on the fixtures `policy-pfcp-rejected` and the
+list `apps-missing.yaml` in `tests/fixtures/`.
+
+What the views do not do: they have no slow / not-slow verdict (use `--threshold` on the command line), they do not edit
+or save your list, and they read only the three interfaces above.
+
 ### Offline guarantee
 
 The policy chain and the application check run on your machine, from the capture file and your list, and need no
@@ -1304,9 +1346,11 @@ account, no AI and no network access. Their verdicts are deterministic rules ove
 gives the same output anywhere. What the tests actually pin, and no more than that:
 
 * no module of the tool imports a library that can open an outbound connection (`socket`, `ssl`, `urllib.request`,
-  `http.client`, `requests`, `httpx`, …); the three policy modules import only the standard library, PyYAML and this package;
+  `http.client`, `requests`, `httpx`, …); the four policy modules (`policychain`, `policyreport`, `appmap`, `policyview`) import only the standard library, PyYAML and this package;
 * the browser bundle names no absolute URL that it loads; the page talks only to the local server, which listens on
   `127.0.0.1` unless you say otherwise;
+* the application list you choose in the browser is read in the page and sent in one request to that local server's own
+  `/api/` path; `policyview` never opens or writes a file, so the list lives in memory until the session ends;
 * the MCP server is a separate subcommand (`telcoladder mcp`) that does nothing unless an agent client you installed
   spawns it, and `policy` is not available through it. Nothing here needs it.
 

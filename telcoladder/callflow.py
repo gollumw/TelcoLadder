@@ -23,6 +23,7 @@ from telcoladder.model import (
 )
 from telcoladder.nf import participant_rank
 from telcoladder.pipeline import Analysis
+from telcoladder.policychain import event_policy, session_messages
 from telcoladder.procedures import capture_end, segment_flow
 
 #: 超過這個秒數的相鄰訊息間隔要在梯形圖上標出來（單位：秒）。
@@ -148,6 +149,17 @@ def diameter_events(analysis: Analysis, handle: str, *, wire: bool = True) -> di
     return result
 
 
+def policy_events(analysis: Analysis, report, handle: str, *, wire: bool = True) -> dict:
+    """The ladder of one policy session (`policyview`): its Gx / Sd / N7 messages and, when a PFCP
+    session is paired with it, that session's N4 messages. Same render, same JSON as every other ladder."""
+    messages = session_messages(report, handle)
+    if messages is None:
+        return {"error": _("This capture has no policy session {id}.").format(id=handle)}
+    result = _render(analysis, messages, [], supi=None, wire=wire)
+    result["policy"] = handle
+    return result
+
+
 def call_events(analysis: Analysis, handle: str, *, wire: bool = True, full: bool = False) -> dict:
     """**一通電話**的梯形圖資料（`/calls` 表上那一列）。
 
@@ -257,6 +269,11 @@ def _render(
             "domain": _DOMAIN_BY_PROTOCOL.get(msg.protocol),
             "status": "ERROR" if msg.is_failure else "SUCCESS",
         }
+        policy_marks = event_policy(msg)
+        if policy_marks is not None:
+            # Rules, applications and decisions this message carries: the count and the first few chips.
+            # The rest are fetched a window at a time (`/policy-rules`), never all at once.
+            event["policy"] = policy_marks
         if owner:
             event["procedure"] = owner.get(id(msg))
         if connections:
@@ -429,4 +446,4 @@ def _render(
     }
 
 
-__all__ = ["SLOW_GAP", "call_events", "diameter_events", "events"]
+__all__ = ["SLOW_GAP", "call_events", "diameter_events", "events", "policy_events"]

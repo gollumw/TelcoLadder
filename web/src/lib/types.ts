@@ -150,6 +150,24 @@ export interface CallFlowEvent {
   /** 轉送者附上的 Route-Record（RFC 6733 §6.7.1）—— 有它就是中繼送出的那一腿。 */
   routeRecord?: string;
   sessionId?: string;
+  /** 這則訊息帶的政策規則／應用／決策（後端 `policyview.event_policy`）：總數與前幾個標記。
+   *  其餘一頁一頁取（`/policy-rules`），不一次全送。**沒有鍵＝這則訊息不是政策訊息。** */
+  policy?: PolicyMarks;
+}
+
+/** 一個規則標記。`action` 是線路上說的動作，不是工具猜的。 */
+export interface PolicyChip {
+  action: string;
+  kind: string;
+  name: string;
+  app?: string;
+  status?: string;
+  failure?: string;
+}
+
+export interface PolicyMarks {
+  total: number;
+  chips: PolicyChip[];
 }
 
 /**

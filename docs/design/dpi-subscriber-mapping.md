@@ -1,8 +1,8 @@
 # Design: policy chain, application mapping and subscriber binding for DPI troubleshooting
 
-Status: **phases P1-P3 are implemented** (policy fields, `telcoladder policy`, `--app-list`); the acceptance record
-is [dpi-p1-p3-validation.md](dpi-p1-p3-validation.md). Section 2 describes the code *before* P1. The binding checks
-(scenario 3), the browser views and the MCP tools describe later phases (P4-P7): designed, not built. Where the
+Status: **phases P1-P4 are implemented** (policy fields, `telcoladder policy`, `--app-list`, and the browser's *Policy* and
+*Applications* views); the acceptance record is [dpi-p1-p3-validation.md](dpi-p1-p3-validation.md). Section 2 describes the code *before* P1. The binding checks
+(scenario 3) and the MCP tools describe later phases (P5-P7): designed, not built. Where the
 implementation differs from the first sketch, the text below says what was built.
 
 ## 0. What this is for, in priority order

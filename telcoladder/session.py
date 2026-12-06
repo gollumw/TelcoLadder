@@ -268,6 +268,15 @@ class Session:
     """Gm 的 IPsec SA 視圖（`ipsec.build`）的快取。**不按語言分** ——
     裡面全是線路事實與號碼，沒有翻譯過的句子。"""
 
+    policy: object | None = field(default=None, repr=False)
+    """Policy chain (`policychain.build`) as `(analysis, language, report)`. Keyed by the analysis object,
+    so a rerun with other decode rules never serves a report computed from the old one, and by language,
+    because the finding sentences are written when the report is built."""
+
+    app_list: object | None = field(default=None, repr=False)
+    """The application list the user picked in the page, as `(file name, entries)`. Held in memory
+    only: never written to disk, never sent anywhere; it ends with the session."""
+
     tshark: object | None = field(default=None, repr=False)
     """已定位好的 tshark，在建立工作階段時解析一次。
 

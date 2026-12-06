@@ -370,6 +370,8 @@ export interface CallFlowEventJson {
   end_to_end_id?: string;
   route_record?: string;
   session_id?: string;
+  /** 政策訊息才有：規則標記的總數與前幾個。 */
+  policy?: { total: number; chips: import("@/lib/types").PolicyChip[] };
 }
 
 /**
@@ -421,6 +423,7 @@ export function toCallFlowEvent(event: CallFlowEventJson, supi: string): CallFlo
     ...(event.end_to_end_id ? { endToEndId: event.end_to_end_id } : {}),
     ...(event.route_record ? { routeRecord: event.route_record } : {}),
     ...(event.session_id ? { sessionId: event.session_id } : {}),
+    ...(event.policy ? { policy: event.policy } : {}),
   };
 }
 
