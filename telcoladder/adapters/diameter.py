@@ -81,6 +81,8 @@ from telcoladder.model import (
     IdKey,
     IdKind,
     Message,
+    PolicyFacts,
+    PolicyItem,
 )
 
 NAME = "diameter"
@@ -138,6 +140,9 @@ APPLICATIONS: dict[int, str] = {
     16777251: "S6a/S6d",
     16777265: "SWx",
     16777272: "S6b",
+    # Sd（TS 29.212）：PCRF ↔ TDF。名稱取自 Wireshark 的 Diameter 字典
+    # （`3GPP Sd`，由 `tests/test_policy_fields.py` 對它重跑）。
+    16777303: "Sd",
 }
 
 #: Command-Code → 命令名稱。命令碼由 IANA **全域**配發（不像 Experimental-
@@ -180,6 +185,8 @@ COMMANDS: dict[int, str] = {
     321: "3GPP-Purge-UE",
     322: "3GPP-Reset",
     323: "3GPP-Notify",
+    # Sd（TS 29.212）：TSR / TSA
+    8388637: "TDF-Session",
 }
 
 #: `Experimental-Result` 群組 AVP 裡我們要的兩個成員（RFC 6733 §4.5 / TS 29.230）。
@@ -347,12 +354,21 @@ def _identity_keys(block: dict[str, Any]) -> set[IdKey]:
             number = e164_digits(data)
             if number:
                 keys.add(globally_unique(IdKind.MSISDN, number))
+        elif _to_int(kind) == _SUBSCRIPTION_ID_IMSI:
+            # 型別 1 就是 IMSI（RFC 4006 §8.47）—— Gx / Gy 的 CCR 用它指名訂戶，而 `User-Name`
+            # 常常不帶。同一個號碼空間（SUPI ≈ IMSI），所以 Gx 的流程併得進 S5/S8 的訂戶。
+            # 只收純數字、長度合理的 —— 其他形狀不是 IMSI，不猜。
+            imsi = str(data).strip()
+            if imsi.isdigit() and 6 <= len(imsi) <= 15:
+                keys.add(globally_unique(IdKind.SUPI, imsi))
 
     return keys
 
 
 #: `Subscription-Id-Type` 的 END_USER_E164（RFC 4006 §8.47）。
 _SUBSCRIPTION_ID_E164 = 0
+#: `Subscription-Id-Type` 的 END_USER_IMSI。
+_SUBSCRIPTION_ID_IMSI = 1
 
 
 def _as_list(value: Any) -> list[Any]:
@@ -369,6 +385,150 @@ def _label(block: dict[str, Any]) -> str | None:
     is_request = bool(first(block.get("diameter_diameter_flags_request")))
     name = COMMANDS.get(code, f"Diameter command {code}")
     return f"{name} {'Request' if is_request else 'Answer'}"
+
+
+# ── policy：Gx / Sd 的規則 AVP ────────────────────────────────────────
+#
+# **為什麼從原始位元組拆。** `-T ek` 把整則訊息的 `Charging-Rule-Name` 攤成一個清單 ——
+# 一則 CCA 同時裝了三條規則、RAR 同時裝與拆時，清單裡的名字分不出哪個是裝的、哪個是拆的、
+# 哪個是報告的（與檔頭 `Experimental-Result` 的 `Vendor-Id` 同一件事：攤平的欄位不告訴你結構，
+# 而結構就是語意）。群組 AVP 本身在 ek 裡是一段 hex（`diameter_diameter_Charging-Rule-Install`），
+# 照 `_walk_avps` 拆一層一層。
+
+#: Gx 與 Sd 的 Application-Id → 介面名。
+_POLICY_INTERFACES = {16777238: "gx", 16777303: "sd"}
+
+# AVP 號碼（TS 29.212）。名稱與號碼由 `tests/test_policy_fields.py` 對 Wireshark 的字典核對。
+_A_CR_INSTALL, _A_CR_REMOVE, _A_CR_DEFINITION = 1001, 1002, 1003
+_A_CR_BASE_NAME, _A_CR_NAME, _A_PRECEDENCE, _A_CR_REPORT = 1004, 1005, 1010, 1018
+_A_PCC_RULE_STATUS, _A_RULE_FAILURE_CODE = 1019, 1031
+_A_FLOW_INFORMATION, _A_FLOW_DESCRIPTION, _A_TDF_APP_ID = 1058, 507, 1088
+_A_ADC_INSTALL, _A_ADC_REMOVE, _A_ADC_DEFINITION = 1092, 1093, 1094
+_A_ADC_BASE_NAME, _A_ADC_NAME, _A_ADC_REPORT = 1095, 1096, 1097
+
+_PCC_RULE_STATUS = {0: "ACTIVE", 1: "INACTIVE", 2: "TEMPORARY_INACTIVE"}
+_CC_REQUEST_TYPES = {1: "initial", 2: "update", 3: "termination", 4: "event"}
+
+
+def _group_payloads(block: dict[str, Any], name: str) -> list[bytes]:
+    """某個群組 AVP 在這則訊息裡的每一個實例的內容（不含 AVP 標頭）。"""
+    out: list[bytes] = []
+    for value in _as_list(block.get(f"diameter_diameter_{name}")):
+        raw = _hex_bytes(value)
+        if raw is not None:
+            out.append(raw)
+    return out
+
+
+def _flow_descriptions(payload: bytes) -> tuple[bytes, ...]:
+    flows: list[bytes] = []
+    for code, _vendor, data in _walk_avps(payload):
+        if code == _A_FLOW_INFORMATION:
+            flows.extend(d for c, _v, d in _walk_avps(data) if c == _A_FLOW_DESCRIPTION)
+    return tuple(flows)
+
+
+def _u32(data: bytes) -> int | None:
+    return int.from_bytes(data[:4], "big") if len(data) >= 4 else None
+
+
+def _install_items(payloads: list[bytes], *, definition: int, name: int, base: int,
+                   definition_kind: str, name_kind: str, base_kind: str) -> list[PolicyItem]:
+    """`Charging-Rule-Install` / `ADC-Rule-Install` 每個實例 → 每條規則一個條目。
+
+    一個實例可以同時裝好幾個名字（TS 29.212 允許重複），所以逐成員展開。
+    **有 Definition 的是動態規則，只有名字的是預先定義的規則** —— 那是協定欄位說的，不是猜的。
+    """
+    items: list[PolicyItem] = []
+    for payload in payloads:
+        for code, _vendor, data in _walk_avps(payload):
+            if code == definition:
+                rule_name = b""
+                app_id: bytes | None = None
+                precedence: int | None = None
+                for inner, _v, value in _walk_avps(data):
+                    if inner == name:
+                        rule_name = value
+                    elif inner == _A_TDF_APP_ID:
+                        app_id = value
+                    elif inner == _A_PRECEDENCE:
+                        precedence = _u32(value)
+                items.append(PolicyItem("install", definition_kind, rule_name,
+                                        flows=_flow_descriptions(data), app_id=app_id, precedence=precedence))
+            elif code == name:
+                items.append(PolicyItem("install", name_kind, data))
+            elif code == base:
+                items.append(PolicyItem("install", base_kind, data))
+    return items
+
+
+def _remove_items(payloads: list[bytes], *, name: int, base: int,
+                  name_kind: str, base_kind: str) -> list[PolicyItem]:
+    items: list[PolicyItem] = []
+    for payload in payloads:
+        for code, _vendor, data in _walk_avps(payload):
+            if code == name:
+                items.append(PolicyItem("remove", name_kind, data))
+            elif code == base:
+                items.append(PolicyItem("remove", base_kind, data))
+    return items
+
+
+def _report_items(payloads: list[bytes], *, name: int, base: int,
+                  name_kind: str, base_kind: str) -> list[PolicyItem]:
+    """`Charging-Rule-Report`：一個狀態與失敗碼適用於同一個實例裡列出的每個名字。"""
+    items: list[PolicyItem] = []
+    for payload in payloads:
+        names: list[tuple[str, bytes]] = []
+        status: str | None = None
+        failure: str | None = None
+        for code, _vendor, data in _walk_avps(payload):
+            if code == name:
+                names.append((name_kind, data))
+            elif code == base:
+                names.append((base_kind, data))
+            elif code == _A_PCC_RULE_STATUS:
+                value = _u32(data)
+                status = _PCC_RULE_STATUS.get(value, str(value)) if value is not None else None
+            elif code == _A_RULE_FAILURE_CODE:
+                value = _u32(data)
+                failure = str(value) if value is not None else None
+        items.extend(PolicyItem("report", kind, raw, status=status, failure=failure) for kind, raw in names)
+    return items
+
+
+def _policy_facts(block: dict[str, Any], application: int | None) -> PolicyFacts | None:
+    """Gx / Sd 訊息對 policy 說了什麼。其他介面回 None。"""
+    interface = _POLICY_INTERFACES.get(application) if application is not None else None
+    if interface is None:
+        return None
+    items: list[PolicyItem] = []
+    items += _install_items(_group_payloads(block, "Charging-Rule-Install"), definition=_A_CR_DEFINITION,
+                            name=_A_CR_NAME, base=_A_CR_BASE_NAME, definition_kind="pcc-rule",
+                            name_kind="predefined", base_kind="rule-base")
+    items += _remove_items(_group_payloads(block, "Charging-Rule-Remove"), name=_A_CR_NAME,
+                           base=_A_CR_BASE_NAME, name_kind="rule", base_kind="rule-base")
+    items += _report_items(_group_payloads(block, "Charging-Rule-Report"), name=_A_CR_NAME,
+                           base=_A_CR_BASE_NAME, name_kind="rule", base_kind="rule-base")
+    items += _install_items(_group_payloads(block, "ADC-Rule-Install"), definition=_A_ADC_DEFINITION,
+                            name=_A_ADC_NAME, base=_A_ADC_BASE_NAME, definition_kind="adc",
+                            name_kind="adc", base_kind="adc-base")
+    items += _remove_items(_group_payloads(block, "ADC-Rule-Remove"), name=_A_ADC_NAME,
+                           base=_A_ADC_BASE_NAME, name_kind="adc", base_kind="adc-base")
+    items += _report_items(_group_payloads(block, "ADC-Rule-Report"), name=_A_ADC_NAME,
+                           base=_A_ADC_BASE_NAME, name_kind="adc", base_kind="adc-base")
+
+    cc_type = _to_int(first(block.get("diameter_diameter_CC-Request-Type")))
+    ipv4 = first(block.get("diameter_diameter_Framed-IP-Address_IPv4"))
+    apn = first(block.get("diameter_diameter_Called-Station-Id"))
+    return PolicyFacts(
+        interface=interface,
+        cc_type=_CC_REQUEST_TYPES.get(cc_type) if cc_type is not None else None,
+        cc_number=_to_int(first(block.get("diameter_diameter_CC-Request-Number"))),
+        ue_ipv4=str(ipv4) if ipv4 else None,
+        apn=str(apn).strip() if apn else None,
+        items=tuple(items),
+    )
 
 
 def parse(frame: Frame) -> list[Message]:
@@ -478,6 +638,7 @@ def parse(frame: Frame) -> list[Message]:
                 cause=cause,
                 is_failure=failed,
                 detail=detail,
+                policy=_policy_facts(block, application),
             )
         )
 

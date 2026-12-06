@@ -31,6 +31,7 @@ class IdKind(StrEnum):
     PFCP_SEID = "pfcp_seid"
     SBI_STREAM = "sbi_stream"  # HTTP/2 stream，用於配對 SBI request/response
     SM_CONTEXT_REF = "sm_context_ref"  # SMF 配發的 PDU session 上下文參照
+    SM_POLICY_REF = "sm_policy_ref"  # PCF 配發的 SM policy association（N7，`/sm-policies/<id>`）
 
     # ── 5G 的暫時身分（2026-09-05）──
     #
@@ -170,6 +171,10 @@ ID_CLASSES: dict["IdKind", "IdClass"] = {
     IdKind.MME_UE_S1AP_ID: IdClass.SUBSCRIBER,
     IdKind.PFCP_SEID: IdClass.SESSION,
     IdKind.SM_CONTEXT_REF: IdClass.SESSION,
+    # N7 association id: pairs an update / delete with the create that made it, like a stream id. It does not
+    # make a flow of its own - a policy association is a leg of a subscriber's flow, and one whose create
+    # is not in the capture stays in the shared bucket exactly as before.
+    IdKind.SM_POLICY_REF: IdClass.EXCHANGE,
     # 一通電話的媒體：context 與媒體端點都指向「這一通」，不是「這個人」。
     IdKind.H248_CONTEXT: IdClass.SESSION,
     IdKind.MEDIA_ENDPOINT: IdClass.SESSION,
@@ -465,6 +470,69 @@ class CauseRef:
     value: int
 
 
+@dataclass(frozen=True, slots=True)
+class PolicyItem:
+    """One thing a policy message says about a rule, read from the wire.
+
+    Names are **bytes**, never decoded text: a trailing NUL or a different case is
+    the finding, and decoding hides it (`policychain` C6, `appmap` A2/A6).
+
+    `kind` is what the sender called it, not what the tool guessed:
+
+    * Gx / Sd — `pcc-rule` (a Charging-Rule-Definition), `predefined` (a bare
+      Charging-Rule-Name), `rule-base`, `adc` (an ADC-Rule-Definition or a bare
+      ADC-Rule-Name), `adc-base`.
+    * N7 — `pcc-rule` (a pccRules entry; the name is its id).
+    * N4 — `predefined` (Activate / Deactivate Predefined Rules).
+
+    `action` is `install`, `remove`, `report`, `activate` or `deactivate`.
+    """
+
+    action: str
+    kind: str
+    name: bytes
+    flows: tuple[bytes, ...] = ()
+    """Flow-Description / flowDescription strings the rule carries, byte for byte."""
+    app_id: bytes | None = None
+    """TDF-Application-Identifier (Gx / Sd) or appId (N7) inside this rule."""
+    precedence: int | None = None
+    status: str | None = None
+    """PCC-Rule-Status (`ACTIVE` / `INACTIVE` / `TEMPORARY_INACTIVE`) or N7 `ruleStatus`."""
+    failure: str | None = None
+    """Rule-Failure-Code number as text (Gx), or the N7 `failureCode` string."""
+
+
+@dataclass(slots=True)
+class PolicyFacts:
+    """What a Gx / Sd / N7 / N4 message says about policy — facts only, no judgement.
+
+    `policychain` reads these; nothing here is inferred. A field that the wire did not
+    state is `None` / empty, never a default that looks like an answer.
+    """
+
+    interface: str
+    """`gx`, `sd`, `n7` or `n4`."""
+    cc_type: str | None = None
+    """Gx CC-Request-Type: `initial`, `update`, `termination`, `event`."""
+    cc_number: int | None = None
+    ue_ipv4: str | None = None
+    ue_ipv6: str | None = None
+    apn: str | None = None
+    """Called-Station-Id (Gx), dnn (N7) or Network Instance (N4) — as sent."""
+    session_ref: str | None = None
+    """The SM policy association id for N7 (from the 201 `Location`); empty elsewhere."""
+    items: tuple[PolicyItem, ...] = ()
+    flows: tuple[bytes, ...] = ()
+    """N4 only: SDF Filter flow descriptions anywhere in the message."""
+    app_ids: tuple[bytes, ...] = ()
+    """N4 only: Application ID IEs anywhere in the message."""
+    pdrs: tuple[tuple[str, int], ...] = ()
+    """N4 only: `(create|update|remove, count)` for PDRs."""
+    failed_rule: str | None = None
+    """N4 only: `PDR 1` — the Failed Rule ID the response named."""
+    offending_ie: int | None = None
+
+
 @dataclass(slots=True)
 class Message:
     """一則信令訊息。時序圖上的一支箭。"""
@@ -527,6 +595,10 @@ class Message:
 
     detail: dict[str, str] = field(default_factory=dict)
     """額外欄位，僅供顯示。不參與任何邏輯判斷。"""
+
+    policy: PolicyFacts | None = None
+    """Gx / Sd / N7 / N4 訊息對 policy 說了什麼（規則、套用名稱、UE 位址）。事實，不是判斷 ——
+    `policychain` 讀它，其他地方不必知道它存在。None 代表這則訊息不是 policy 訊息。"""
 
 
 @dataclass(slots=True)

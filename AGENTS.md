@@ -9,7 +9,7 @@ not repeat them.
 
 It turns a telecom signalling capture (`pcap` / `pcapng`) into deterministic
 facts about what happened to each subscriber: which network functions talked,
-which procedures ran, which failed, and — for 775 catalogued cause values across
+which procedures ran, which failed, and — for 802 catalogued cause values across
 5G core, 4G/EPC and IMS — what the failure means and which specification says
 so.
 

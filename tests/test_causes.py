@@ -209,6 +209,8 @@ def test_all_expected_tables_are_present():
         # `Result-Code` 與 `Experimental-Result-Code` 裡意思完全不同，
         # 合成一張就等於讓工具給出看起來合理的錯誤解釋。
         "diameter_base", "diameter_3gpp",
+        # Gx / Sd 規則回報裡的兩個列舉（DPI 排障 P1）：不是 Result-Code，住在 Charging-Rule-Report 裡。
+        "diameter_rule_failure_code", "diameter_pcc_rule_status",
         # 4G（T-4G-CAUSE 第一批，2026-08-29）。EMM 先做 —— Attach/TAU 的
         # 常見失敗都落在這張表。S1AP 五張與 ESM 一張還沒有，`describe()`
         # 對它們照實回答「未收錄」。
@@ -258,6 +260,8 @@ _ORACLE_COMPLETE = {
     "sip_status": "sip.reason_cause_sip",
     "q850": "sip.reason_cause_q850",
     "megaco_error": "megaco.error_code",
+    "diameter_rule_failure_code": "diameter.Rule-Failure-Code",
+    "diameter_pcc_rule_status": "diameter.PCC-Rule-Status",
 }
 
 

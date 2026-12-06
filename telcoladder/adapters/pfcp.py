@@ -22,7 +22,7 @@ from typing import Any
 from telcoladder.extract import Frame, first
 from telcoladder.extract import to_int as _to_int
 from telcoladder.identity import connection_scope, gtp_tunnel, gtp_tunnels, scoped
-from telcoladder.model import CauseRef, Endpoint, IdKey, IdKind, Message
+from telcoladder.model import CauseRef, Endpoint, IdKey, IdKind, Message, PolicyFacts, PolicyItem
 
 NAME = "pfcp"
 
@@ -135,6 +135,109 @@ def _seids(block: dict[str, Any]) -> set[int]:
 _DELETION_CONFIRMED = frozenset({15, 55})
 
 
+# ── policy：這則訊息對規則說了什麼 ─────────────────────────────────────
+#
+# **實測（`tshark -T ek`，4.6）：grouped IE 的分組在 ek 裡不保留。** Create PDR 底下的
+# Application ID、SDF Filter、Activate Predefined Rules 全部攤成同名欄位的清單，只剩
+# `pfcp_pfcp_ie_type`（依解碼順序的 IE 型別序列）還留著一點結構。所以：
+#
+# * **識別名稱一律當集合用**，不指望「哪個 PDR 裡的」。Gx 與 N4 之間唯一的連結本來就是
+#   位元組完全相同的名稱（`policychain`），不需要分組。
+# * **Activate（106）與 Deactivate（107）Predefined Rules 欄位同名**（`pfcp_pfcp_predef_rules_name`），
+#   只能靠 `ie_type` 裡 106／107 出現的順序分。**個數對不上就不分類**（`action=None`），
+#   寧可說「看到這個名字、不知道是裝是拆」，也不要猜。
+# * **Application ID 有兩個欄位**：可列印的字串走 `application_id_str`、含不可列印位元組的走
+#   `application_id`（hex）。兩個都收，各自還原成位元組；順序不可靠，集合不需要順序。
+
+_IE_CREATE_PDR, _IE_UPDATE_PDR, _IE_REMOVE_PDR = 1, 9, 15
+_IE_ACTIVATE_PREDEFINED, _IE_DEACTIVATE_PREDEFINED = 106, 107
+
+#: Failed Rule ID 的型別 → 值所在的欄位（TS 29.244 的 Rule ID Type）。
+_FAILED_RULE_FIELDS = {0: ("PDR", "pfcp_pfcp_pdr_id"), 1: ("FAR", "pfcp_pfcp_far_id"),
+                       2: ("QER", "pfcp_pfcp_qer_id"), 3: ("URR", "pfcp_pfcp_urr_id"),
+                       4: ("BAR", "pfcp_pfcp_bar_id")}
+
+_SESSION_MESSAGES = frozenset({50, 51, 52, 53, 54, 55, 56, 57})
+
+
+def _as_list(value: Any) -> list[Any]:
+    if value is None:
+        return []
+    return value if isinstance(value, list) else [value]
+
+
+def _hex_value(value: Any) -> bytes | None:
+    if not isinstance(value, str):
+        return None
+    try:
+        return bytes.fromhex(value.replace(":", ""))
+    except ValueError:
+        return None
+
+
+def _identifiers(block: dict[str, Any], hex_field: str, text_field: str) -> tuple[bytes, ...]:
+    """同一個識別名稱的兩個欄位（位元組版與字串版）合成一個去重的位元組元組。"""
+    found: list[bytes] = []
+    for raw in _as_list(block.get(hex_field)):
+        data = _hex_value(raw)
+        if data is not None:
+            found.append(data)
+    for text in _as_list(block.get(text_field)):
+        if isinstance(text, str):
+            found.append(text.encode("utf-8"))
+    return tuple(dict.fromkeys(found))
+
+
+def _predefined_items(block: dict[str, Any], ie_types: list[int]) -> list[PolicyItem]:
+    names = [d for d in (_hex_value(v) for v in _as_list(block.get("pfcp_pfcp_predef_rules_name")))
+             if d is not None]
+    order = [t for t in ie_types if t in (_IE_ACTIVATE_PREDEFINED, _IE_DEACTIVATE_PREDEFINED)]
+    if len(order) != len(names):
+        # 個數對不上：不知道哪個名字屬於哪種 IE。照實標成沒有動作。
+        return [PolicyItem("", "predefined", name) for name in names]
+    return [PolicyItem("activate" if t == _IE_ACTIVATE_PREDEFINED else "deactivate", "predefined", name)
+            for t, name in zip(order, names)]
+
+
+def _policy_facts(block: dict[str, Any], msg_type: int, cause: int | None) -> PolicyFacts | None:
+    if msg_type not in _SESSION_MESSAGES:
+        return None
+    ie_types = [t for t in (_to_int(v) for v in _as_list(block.get("pfcp_pfcp_ie_type"))) if t is not None]
+    items = _predefined_items(block, ie_types)
+
+    flows = tuple(dict.fromkeys(
+        f.encode("utf-8") for f in _as_list(block.get("pfcp_pfcp_flow_desc")) if isinstance(f, str)))
+    app_ids = _identifiers(block, "pfcp_pfcp_application_id", "pfcp_pfcp_application_id_str")
+
+    pdrs = tuple((label, ie_types.count(code)) for label, code in
+                 (("create", _IE_CREATE_PDR), ("update", _IE_UPDATE_PDR), ("remove", _IE_REMOVE_PDR))
+                 if ie_types.count(code))
+
+    failed_rule: str | None = None
+    kind = _to_int(first(block.get("pfcp_pfcp_failed_rule_id_type")))
+    if kind in _FAILED_RULE_FIELDS and cause is not None and cause >= _CAUSE_REJECTION_FROM:
+        label, field_name = _FAILED_RULE_FIELDS[kind]
+        values = _as_list(block.get(field_name))
+        # 一個值才讀：同一個欄位名在別的 IE 裡也出現，多個值就分不出哪個是 Failed Rule ID。
+        if len(values) == 1:
+            failed_rule = f"{label} {values[0]}"
+    ue_v4 = first(block.get("pfcp_pfcp_ue_ip_addr_ipv4"))
+    ue_v6 = first(block.get("pfcp_pfcp_ue_ip_addr_ipv6"))
+    instance = first(block.get("pfcp_pfcp_network_instance"))
+    return PolicyFacts(
+        interface="n4",
+        ue_ipv4=str(ue_v4) if ue_v4 else None,
+        ue_ipv6=str(ue_v6) if ue_v6 else None,
+        apn=str(instance) if instance else None,
+        items=tuple(items),
+        flows=flows,
+        app_ids=app_ids,
+        pdrs=pdrs,
+        failed_rule=failed_rule,
+        offending_ie=_to_int(first(block.get("pfcp_pfcp_offending_ie"))),
+    )
+
+
 def parse(frame: Frame) -> list[Message]:
     messages: list[Message] = []
     scope = connection_scope(frame)
@@ -207,6 +310,7 @@ def parse(frame: Frame) -> list[Message]:
                 # #2/#3 是資訊性的，用 `!= 1` 判會把它們標紅（見檔頭）。
                 is_failure=cause is not None and cause >= _CAUSE_REJECTION_FROM,
                 detail=detail,
+                policy=_policy_facts(block, msg_type, cause),
             )
         )
     return messages

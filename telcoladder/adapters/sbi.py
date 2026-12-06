@@ -20,6 +20,8 @@ from telcoladder.extract import Frame, first
 from telcoladder.extract import to_int as _to_int
 from telcoladder.identity import connection_scope, globally_unique, gtp_tunnels, scoped
 from telcoladder.model import (
+    PolicyFacts,
+    PolicyItem,
     BLIND_UNDECODED_STREAM,
     NF_ROLE_HINTS_KEY,
     QUOTE_EMBEDDED,
@@ -306,6 +308,41 @@ def _sm_context_ref(url_or_path: str, authority: str | None) -> tuple[str, str] 
     # 查詢字串與空值都不是參照。
     ref = ref.split("?", 1)[0]
     return (host, ref) if ref else None
+
+
+def _resource_ref(marker: str, url_or_path: str, authority: str | None) -> tuple[str, str] | None:
+    """`<marker><ref>` 之後的第一段，與配發它的主機。`_sm_context_ref` 與 `_sm_policy_ref` 共用。
+
+    範圍前綴取自配發者自己的位址（請求取 `:authority`、回應取 `location` 的 host）——
+    參照只在該 NF 內唯一，少了前綴兩個 NF 從相近的號碼起跳就會把兩個訂戶併起來。
+    """
+    if marker not in url_or_path:
+        return None
+    host = authority
+    if "://" in url_or_path:
+        # `location` 是絕對 URL，host 在裡面，不能用請求的 :authority。
+        _, _, rest = url_or_path.partition("://")
+        host, _, url_or_path = rest.partition("/")
+        url_or_path = "/" + url_or_path
+    if not host:
+        return None
+    ref = url_or_path.partition(marker)[2].split("/", 1)[0]
+    ref = ref.split("?", 1)[0]
+    return (host, ref) if ref else None
+
+
+#: `/npcf-smpolicycontrol/v1/sm-policies/<id>` 之後可能還跟著 `/update`、`/delete`。
+_SM_POLICIES = "/sm-policies/"
+
+
+def _sm_policy_ref(url_or_path: str, authority: str | None) -> tuple[str, str] | None:
+    """N7 的 SM policy association：201 的 `location` 是唯一講出新 id 的地方，之後的 update／delete
+    在另一條 stream 上，少了這把鑰匙就是一則孤立的訊息。
+
+    **只認 `npcf-smpolicycontrol`**：`/sm-policies/` 這一段在別的服務路徑裡可能是別的東西。"""
+    if "/npcf-smpolicycontrol/" not in url_or_path:
+        return None
+    return _resource_ref(_SM_POLICIES, url_or_path, authority)
 
 
 def _service_from_path(path: str) -> str | None:
@@ -632,6 +669,128 @@ def _n2_quotes(frame: Frame, stream_id: int | None, members) -> frozenset[Quote]
     return frozenset(Quote(key, looks) for key in tunnels)
 
 
+# ── N7（npcf-smpolicycontrol）：決策與回報 ─────────────────────────────
+#
+# **body 直接讀 DATA frame 的原始位元組**（`http2_http2_data_data`），不讀 tshark 的 JSON 成員清單：
+# 那份清單把巢狀攤平成 `名稱:值`，`pccRules` 裡哪條規則帶哪個 `appId` 的結構就沒了。
+# 在 tshark 解不出 body（壓縮、跨 segment 沒重組、HPACK 缺口）的情況下，這裡就是「沒讀到」，
+# `PolicyFacts` 不會被編出來。
+
+#: SmPolicyDecision 裡有 `pccRules` 時，不論路徑是什麼都視為 N7 決策（回應沒有路徑）。
+_N7_SERVICE = "npcf-smpolicycontrol"
+
+
+def _json_body(frame: Frame, stream_id: int | None, *, on_n7: bool = False) -> Any:
+    """這條 stream 在這一格裡的 DATA 內容，解成 JSON。讀不出來回 None。
+
+    只在路徑已經是 N7、或內容裡出現 `pccRules`／`resourceUri` 時才解 —— 每一則 SBI 回應都
+    `json.loads` 一次（NRF 的大型 profile 也在內）是不必要的成本。"""
+    data = b""
+    for block in frame.layer("http2"):
+        if stream_id is not None and _to_int(block.get("http2_http2_streamid")) != stream_id:
+            continue
+        if _to_int(block.get("http2_http2_type")) != _TYPE_DATA:
+            continue
+        raw = block.get("http2_http2_data_data")
+        for chunk in (raw if isinstance(raw, list) else [raw]):
+            if isinstance(chunk, str):
+                try:
+                    data += bytes.fromhex(chunk.replace(":", ""))
+                except ValueError:
+                    return None
+    if not data or not (on_n7 or b'"pccRules"' in data or b'"resourceUri"' in data):
+        return None
+    try:
+        return json.loads(data.decode("utf-8"))
+    except (ValueError, UnicodeDecodeError):
+        return None
+
+
+def _text(value: Any) -> bytes | None:
+    return value.encode("utf-8") if isinstance(value, str) else None
+
+
+def _decision_items(decision: dict[str, Any]) -> list[PolicyItem]:
+    """`pccRules`：值是物件 = 安裝（或修改），值是 null = 移除（TS 29.512 §4.2.6.2）。"""
+    items: list[PolicyItem] = []
+    rules = decision.get("pccRules")
+    if not isinstance(rules, dict):
+        return items
+    for key, rule in rules.items():
+        if rule is None:
+            items.append(PolicyItem("remove", "pcc-rule", key.encode("utf-8")))
+            continue
+        if not isinstance(rule, dict):
+            continue
+        rule_id = _text(rule.get("pccRuleId")) or key.encode("utf-8")
+        flows = tuple(
+            f for f in (_text(info.get("flowDescription")) for info in rule.get("flowInfos") or ()
+                        if isinstance(info, dict)) if f is not None
+        )
+        precedence = rule.get("precedence")
+        items.append(PolicyItem(
+            "install", "pcc-rule", rule_id, flows=flows, app_id=_text(rule.get("appId")),
+            precedence=precedence if isinstance(precedence, int) else None,
+        ))
+    return items
+
+
+def _report_items(reports: Any) -> list[PolicyItem]:
+    """`ruleReports`：一筆回報的狀態與失敗碼適用於 `pccRuleIds` 裡的每一條。"""
+    items: list[PolicyItem] = []
+    for report in reports if isinstance(reports, list) else ():
+        if not isinstance(report, dict):
+            continue
+        status = report.get("ruleStatus")
+        failure = report.get("failureCode")
+        for rule_id in report.get("pccRuleIds") or ():
+            if isinstance(rule_id, str):
+                items.append(PolicyItem(
+                    "report", "pcc-rule", rule_id.encode("utf-8"),
+                    status=status if isinstance(status, str) else None,
+                    failure=failure if isinstance(failure, str) else None,
+                ))
+    return items
+
+
+def _body_identity(body: Any) -> set[IdKey]:
+    """通知用 `resourceUri` 指回 association —— 與 201 的 `location` 是同一把鑰匙。"""
+    uri = body.get("resourceUri") if isinstance(body, dict) else None
+    found = _sm_policy_ref(uri, None) if isinstance(uri, str) else None
+    return {scoped(IdKind.SM_POLICY_REF, found[0], found[1])} if found else set()
+
+
+def _policy_facts(path: str | None, location: str | None, authority: str | None, body: Any) -> PolicyFacts | None:
+    """一則 SBI 訊息對 N7 policy 說了什麼。與 N7 無關的訊息回 None。
+
+    判準：路徑是 `npcf-smpolicycontrol`，或 body 本身是帶 `pccRules` 的決策（回應沒有路徑）。
+    通知（PCF → SMF）把決策包在 `smPolicyDecision` 裡、用 `resourceUri` 指回 association。
+    """
+    on_n7 = bool(path) and f"/{_N7_SERVICE}/" in str(path)
+    data = body if isinstance(body, dict) else {}
+    decision = data.get("smPolicyDecision") if isinstance(data.get("smPolicyDecision"), dict) else data
+    if not on_n7 and not isinstance(decision.get("pccRules"), dict):
+        return None
+    items = _decision_items(decision) + _report_items(data.get("ruleReports"))
+
+    ref: str | None = None
+    for source in (path, location, data.get("resourceUri") if isinstance(data.get("resourceUri"), str) else None):
+        if source:
+            found = _sm_policy_ref(str(source), str(authority) if authority else "n7")
+            if found:
+                ref = found[1]
+                break
+    ipv4 = data.get("ipv4Address")
+    dnn = data.get("dnn")
+    return PolicyFacts(
+        interface="n7",
+        ue_ipv4=ipv4 if isinstance(ipv4, str) else None,
+        apn=dnn if isinstance(dnn, str) else None,
+        session_ref=ref,
+        items=tuple(items),
+    )
+
+
 def continuations(frame: Frame) -> list[Continuation]:
     """契約鉤子（`adapters.attach_continuations`）：body 比 HEADERS 晚一格到的那些 stream。
 
@@ -662,14 +821,22 @@ def continuations(frame: Frame) -> list[Continuation]:
             continue
         out.append(Continuation(
             protocol=NAME, key=scoped(IdKind.SBI_STREAM, scope, stream_id), src=src,
-            frame=frame.number, apply=_late_body(members, frame.src_ip, _n2_quotes(frame, stream_id, members)),
+            frame=frame.number,
+            apply=_late_body(members, frame.src_ip, _n2_quotes(frame, stream_id, members),
+                             _json_body(frame, stream_id)),
         ))
     return out
 
 
-def _late_body(members: list[tuple[str, str]], src_ip: str, quotes: frozenset[Quote] = frozenset()):
+def _late_body(members: list[tuple[str, str]], src_ip: str, quotes: frozenset[Quote] = frozenset(),
+               body: Any = None):
     """把晚到的 body 合進它的主人：與同格時 `parse()` 做的事逐條相同。"""
     def apply(owner: Message) -> None:
+        if body is not None and owner.policy is None:
+            owner.policy = _policy_facts(owner.detail.get("path"), None, None, body)
+            late_keys = _body_identity(body)
+            if late_keys:
+                owner.identity_keys = owner.identity_keys | late_keys
         if quotes:
             owner.quotes = owner.quotes | quotes
         already = {value for kind, value in owner.identity_keys if kind is IdKind.SUPI}
@@ -741,6 +908,11 @@ def parse(frame: Frame) -> list[Message]:
             )
             if found:
                 identity.add(scoped(IdKind.SM_CONTEXT_REF, found[0], found[1]))
+            policy_ref = _sm_policy_ref(str(source), str(authority) if authority else None)
+            if policy_ref:
+                identity.add(scoped(IdKind.SM_POLICY_REF, policy_ref[0], policy_ref[1]))
+        body = _json_body(frame, stream_id, on_n7=bool(path) and f"/{_N7_SERVICE}/" in str(path))
+        identity |= _body_identity(body)
 
         detail: dict[str, str] = {}
         if path:
@@ -781,6 +953,8 @@ def parse(frame: Frame) -> list[Message]:
                 cause=None,  # SBI 的錯誤語意在 HTTP 狀態碼，不走 cause 表
                 is_failure=status is not None and status >= _FAILURE_STATUS_FLOOR,
                 detail=detail,
+                policy=_policy_facts(str(path) if path else None, str(location) if location else None,
+                                     str(authority) if authority else None, body),
             )
         )
     return messages

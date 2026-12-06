@@ -71,6 +71,7 @@ KIND_LABELS: dict[IdKind, str] = {
     # 2026-08-23 補：身分搜尋的下拉選單改由這張表驅動之後，沒有標籤的
     # 類別會直接把 enum 值印在畫面上（`sm_context_ref`）。
     IdKind.SM_CONTEXT_REF: "SM Context Ref",
+    IdKind.SM_POLICY_REF: "SM Policy Ref",
     IdKind.IMPI: "IMPI",
     IdKind.IMPU: "IMPU",
     IdKind.MSISDN: "MSISDN",
