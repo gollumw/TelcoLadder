@@ -93,6 +93,7 @@ REUSABLE: frozenset[IdKind] = frozenset({
     IdKind.PFCP_SEID,
     IdKind.GTP_TEID,
     IdKind.SM_CONTEXT_REF,
+    IdKind.SM_POLICY_REF,
     IdKind.SBI_STREAM,
     # H.248（2026-09-06）：context 號碼由 MGW 回收（Subtract 最後一個 termination
     # 就釋放），媒體埠同樣回收 —— 不釋放，下一通拿到同一個埠的電話會黏上上一通。

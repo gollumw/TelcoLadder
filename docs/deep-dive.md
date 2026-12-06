@@ -132,9 +132,9 @@ direction comes from the protocol's own N2 SM-information type; only the types
 whose direction is known bridge, and every join or refusal is counted in the
 summary's *not visible* section.
 
-## 3. The cause library: 775 values, tshark as the only oracle
+## 3. The cause library: 802 values, tshark as the only oracle
 
-Twenty-one YAML tables under `telcoladder/data/causes/` hold 775 cause values
+Twenty-three YAML tables under `telcoladder/data/causes/` hold 802 cause values
 across 5G core, 4G/EPC and IMS. Three properties are enforced by tests rather
 than by review:
 

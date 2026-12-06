@@ -1,0 +1,8 @@
+# Synthetic list for the policy-gx-sx-normal capture. Names are invented.
+applications:
+  - name: gold-pass-std
+    kind: predefined-rule
+    dpi: GoldPass
+  - name: VOIP_APP_01
+    kind: tdf-app
+    dpi: VoIP

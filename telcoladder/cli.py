@@ -121,6 +121,63 @@ def _cmd_summarize(args: argparse.Namespace) -> int:
     return 0
 
 
+def _parse_thresholds(items: list[str] | None) -> dict[str, float] | str:
+    """`HOP=SECONDS` pairs. Returns the dict, or an error message."""
+    from telcoladder.policyreport import HOP_NAMES
+
+    out: dict[str, float] = {}
+    for item in items or ():
+        hop, sep, value = item.partition("=")
+        if not sep or hop not in HOP_NAMES:
+            return _("--threshold takes HOP=SECONDS where HOP is one of {names}; got {item!r}.").format(
+                names=", ".join(HOP_NAMES), item=item)
+        try:
+            out[hop] = float(value)
+        except ValueError:
+            return _("--threshold {hop}: {value!r} is not a number of seconds.").format(hop=hop, value=value)
+    return out
+
+
+def _cmd_policy(args: argparse.Namespace) -> int:
+    """`telcoladder policy CAPTURE`: who decided what, and did the user plane hear about it."""
+    from telcoladder import policychain, policyreport
+
+    thresholds = _parse_thresholds(args.threshold)
+    if isinstance(thresholds, str):
+        print(thresholds, file=sys.stderr)
+        return 2
+    entries = None
+    if args.app_list:
+        from telcoladder import appmap
+
+        try:
+            entries = appmap.load_list(args.app_list)
+        except appmap.AppListError as exc:
+            for problem in exc.problems:
+                print(f"{args.app_list}: {problem}", file=sys.stderr)
+            return 2
+    result = _guarded_analyse(args)
+    if isinstance(result, int):
+        return result
+    report = policychain.build(result.flows, thresholds=thresholds, sbi_undecoded=result.sbi_undecoded)
+    mapping = None
+    if args.app_list:
+        from telcoladder import appmap
+
+        mapping = appmap.compare(entries, report, source=args.app_list.name)
+    text = (
+        json.dumps(policyreport.to_dict(report, source_name=args.pcap.name, appmap=mapping),
+                   ensure_ascii=False, indent=2) + "\n"
+        if args.json else policyreport.render_text(report, source_name=args.pcap.name, appmap=mapping)
+    )
+    if args.output:
+        args.output.write_text(text, encoding="utf-8")
+        print(_("Written to {path}").format(path=args.output), file=sys.stderr)
+    else:
+        print(text, end="")
+    return 0
+
+
 def _cmd_analyze(args: argparse.Namespace) -> int:
     if args.no_ue_lifeline and not args.flow:
         # 靜默忽略一個使用者明確給的旗標是不可以的（Rule 12）——
@@ -374,6 +431,28 @@ def build_parser() -> argparse.ArgumentParser:
     )
     _add_analysis_options(summarize)
     summarize.set_defaults(func=_cmd_summarize)
+
+    policy = sub.add_parser(
+        "policy",
+        help=_("Trace the policy chain: what the PCRF / PCF decided over Gx, Sd or N7, whether the PGW-U / UPF was told over Sx / N4, and where it stopped. Every verdict is a rule over decoded packets: no network access, no AI, the same output on any machine."),
+        parents=[lang_parent],
+    )
+    policy.add_argument("pcap", type=Path, help=_("pcap / pcapng file"))
+    policy.add_argument("-o", "--output", type=Path, help=_("write the result here (default: stdout)"))
+    policy.add_argument(
+        "--json", action="store_true",
+        help=_("Emit JSON instead of text. Same facts, stable field set; policy_version changes only on breaking changes."),
+    )
+    policy.add_argument(
+        "--threshold", action="append", metavar="HOP=SECONDS",
+        help=_("Mark a hop slower than this many seconds. HOP is one of ccr-cca, rar-raa, tsr-tsa, n7, n4, decision-to-n4. There is no default: without it every latency is listed as a number and none is judged. Repeatable."),
+    )
+    policy.add_argument(
+        "--app-list", type=Path, metavar="PATH",
+        help=_("A YAML or CSV list of the application names your DPI defines (columns: name, kind, dpi). Every name the core provisions in the capture is compared with it. Read locally; no vendor format is assumed."),
+    )
+    _add_analysis_options(policy)
+    policy.set_defaults(func=_cmd_policy)
 
     check = sub.add_parser("check", help=_("Verify that tshark and its dissectors are ready"), parents=[lang_parent])
     check.set_defaults(func=_cmd_check)

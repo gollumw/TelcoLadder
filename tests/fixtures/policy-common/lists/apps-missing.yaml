@@ -1,0 +1,5 @@
+# apps-complete.yaml with the VOIP_APP_01 entry removed.
+applications:
+  - name: gold-pass-std
+    kind: predefined-rule
+    dpi: GoldPass

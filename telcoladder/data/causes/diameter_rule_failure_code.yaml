@@ -1,0 +1,148 @@
+# Rule-Failure-Code (Gx / Sd) — 3GPP TS 29.212.
+#
+# This is the reason a PCEF / TDF gives in a Charging-Rule-Report or ADC-Rule-Report
+# when a rule is not active. It is **not** a Result-Code: it rides inside the report,
+# on a message whose own Result-Code is usually a success.
+#
+# Names are verbatim from `tshark -G values` (`diameter.Rule-Failure-Code`) and
+# `tests/test_causes.py` re-runs that comparison. No `clause`: the clause number has
+# not been checked by hand (CLAUDE.md red line 3).
+#
+# Plain text only: these strings are drawn into Mermaid labels and SVG `<text>`.
+
+table: diameter_rule_failure_code
+spec: "3GPP TS 29.212"
+
+causes:
+  1:
+    name: 'UNKNOWN_RULE_NAME'
+    plain: 'The PCEF does not know the rule name it was told to activate. For a predefined rule, the rule is not configured on the gateway under that exact name.'
+    plain_zh: 'PCEF 不認得被要求啟用的規則名稱。若是預先定義的規則，代表閘道上沒有以這個完全相同的名稱設定它。'
+    common_causes:
+      - 'The rule name differs from the gateway''s configuration in case, spacing or a trailing character'
+      - 'The rule is configured on the PCRF but was never provisioned on the gateway'
+    common_causes_zh:
+      - '規則名稱與閘道上的設定在大小寫、空白或結尾字元上不同'
+      - '規則只設在 PCRF，閘道上從未佈建'
+
+  2:
+    name: 'RATING_GROUP_ERROR'
+    plain: 'The rating group in the rule is not valid or not known to the gateway.'
+    plain_zh: '規則裡的 rating group 無效，或閘道不認得。'
+
+  3:
+    name: 'SERVICE_IDENTIFIER_ERROR'
+    plain: 'The service identifier in the rule is not valid or not known to the gateway.'
+    plain_zh: '規則裡的 service identifier 無效，或閘道不認得。'
+
+  4:
+    name: 'GW/PCEF_MALFUNCTION'
+    plain: 'The gateway could not install or modify the rule because of an internal malfunction.'
+    plain_zh: '閘道因內部故障無法安裝或修改這條規則。'
+
+  5:
+    name: 'RESOURCES_LIMITATION'
+    plain: 'The gateway has no resources left to install the rule (for example a rule or filter limit was reached).'
+    plain_zh: '閘道沒有足夠資源安裝這條規則（例如達到規則或過濾器上限）。'
+
+  6:
+    name: 'MAX_NR_BEARERS_REACHED'
+    plain: 'The maximum number of bearers for this session was reached, so the rule could not be bound to a new bearer.'
+    plain_zh: '這個 session 的承載數量已達上限，規則無法綁到新的承載。'
+
+  7:
+    name: 'UNKNOWN_BEARER_ID'
+    plain: 'The Bearer-Identifier in the decision names a bearer the gateway does not have.'
+    plain_zh: '決策中的 Bearer-Identifier 指到閘道上不存在的承載。'
+
+  8:
+    name: 'MISSING_BEARER_ID'
+    plain: 'The rule needs a Bearer-Identifier and the decision carried none.'
+    plain_zh: '規則需要 Bearer-Identifier，但決策裡沒有帶。'
+
+  9:
+    name: 'MISSING_FLOW_DESCRIPTION'
+    plain: 'The rule has no flow description although one is required to install it.'
+    plain_zh: '規則需要流描述才能安裝，但沒有帶。'
+
+  10:
+    name: 'RESOURCE_ALLOCATION_FAILURE'
+    plain: 'Resources for the rule could not be allocated (for example the access network refused a bearer).'
+    plain_zh: '規則所需的資源配置失敗（例如接取網路拒絕了承載）。'
+
+  11:
+    name: 'UNSUCCESSFUL_QOS_VALIDATION'
+    plain: 'The QoS in the rule did not pass the gateway''s validation.'
+    plain_zh: '規則裡的 QoS 沒有通過閘道的驗證。'
+
+  12:
+    name: 'INCORRECT_FLOW_INFORMATION'
+    plain: 'The flow information in the rule is incorrect or cannot be used (for example a malformed or unsupported filter).'
+    plain_zh: '規則裡的流資訊不正確或無法使用（例如格式錯誤或不支援的過濾器）。'
+
+  13:
+    name: 'PS_TO_CS_HANDOVER'
+    plain: 'The rule cannot be installed because of a PS to CS handover in progress.'
+    plain_zh: '因為正在進行 PS 到 CS 的換手，規則無法安裝。'
+
+  14:
+    name: 'TDF_APPLICATION_IDENTIFIER_ERROR'
+    plain: 'The TDF application identifier in the rule is not known to the gateway. For application detection this means the application the core named is not defined on the enforcing side.'
+    plain_zh: '規則裡的 TDF application identifier 閘道不認得。對應用偵測而言，代表核心指名的應用在執行端沒有定義。'
+    common_causes:
+      - 'The application identifier is spelled differently from the detection node''s own application list'
+      - 'The application is missing from the detection node''s definitions or signature set'
+    common_causes_zh:
+      - '應用識別碼與偵測節點自己的應用清單拼法不同'
+      - '應用不在偵測節點的定義或特徵庫裡'
+
+  15:
+    name: 'NO_BEARER_BOUND'
+    plain: 'No bearer matches the rule''s QoS, so there is nothing to bind the rule to.'
+    plain_zh: '沒有符合規則 QoS 的承載，規則無處可綁。'
+
+  16:
+    name: 'FILTER_RESTRICTIONS'
+    plain: 'The packet filters in the rule exceed what the gateway or the bearer allows.'
+    plain_zh: '規則裡的封包過濾器超出閘道或承載允許的範圍。'
+
+  17:
+    name: 'AN_GW_FAILED'
+    plain: 'The access gateway behind the PCEF failed to carry out the change.'
+    plain_zh: 'PCEF 後面的接取閘道沒能完成這項變更。'
+
+  18:
+    name: 'MISSING_REDIRECT_SERVER_ADDRESS'
+    plain: 'A redirect was requested but the redirect server address is missing.'
+    plain_zh: '要求了導向，但缺少導向伺服器的位址。'
+
+  19:
+    name: 'CM_END_USER_SERVICE_DENIED'
+    plain: 'Credit control denied the service to the end user.'
+    plain_zh: '計費控制拒絕了這位使用者的服務。'
+
+  20:
+    name: 'CM_CREDIT_CONTROL_NOT_APPLICABLE'
+    plain: 'Credit control is not applicable to this rule.'
+    plain_zh: '計費控制不適用於這條規則。'
+
+  21:
+    name: 'CM_AUTHORIZATION_REJECTED'
+    plain: 'Credit control rejected the authorization for this rule.'
+    plain_zh: '計費控制拒絕了這條規則的授權。'
+
+  22:
+    name: 'CM_USER_UNKNOWN'
+    plain: 'Credit control does not know the user.'
+    plain_zh: '計費控制不認得這位使用者。'
+
+  23:
+    name: 'CM_RATING_FAILED'
+    plain: 'Rating failed for this rule.'
+    plain_zh: '這條規則的計價失敗。'
+
+  24:
+    name: 'ROUTING_RULE_REJECTION'
+    plain: 'The rule was rejected because of a routing rule restriction.'
+    plain_zh: '規則因路由規則的限制而被拒絕。'
+

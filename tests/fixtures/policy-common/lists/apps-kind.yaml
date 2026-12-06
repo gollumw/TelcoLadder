@@ -1,0 +1,8 @@
+# VOIP_APP_01 is provisioned as an application identifier but listed as a predefined rule.
+applications:
+  - name: gold-pass-std
+    kind: predefined-rule
+    dpi: GoldPass
+  - name: VOIP_APP_01
+    kind: predefined-rule
+    dpi: VoIP

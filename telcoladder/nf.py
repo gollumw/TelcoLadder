@@ -779,6 +779,8 @@ DIAMETER_ROLES: dict[tuple[int, int], tuple[str, str]] = {
     # ── Gx（App 16777238）──
     (16777238, 272): ("PCEF", "PCRF"),   # Credit-Control
     (16777238, 258): ("PCRF", "PCEF"),   # Re-Auth —— PCRF 主動
+    # Sd（App 16777303，TS 29.212）：PCRF 對 TDF 下規則；TSR 是 PCRF 主動。
+    (16777303, 8388637): ("PCRF", "TDF"),  # TDF-Session
     # ── 2026-09-05 用真封包驗過之後補的四個介面 ──
     # Rx（App 16777236，TS 29.214）：AF 向 PCRF 要資源。AF 不一定是 P-CSCF —— 同一台也出現在 SIP 上時見 `ROLE_FAMILIES`。
     (16777236, 265): ("AF", "PCRF"),     # AA
@@ -819,7 +821,7 @@ PARTICIPANT_ORDER = (
     # 是同一個網元家族（`ROLE_FAMILIES`），PCRF 是它的 Gx 對端。
     # **HSS 只有一條**：IMS 的 Cx／Sh 也畫到這一條 —— 同一個 HSS 服務兩個世代，拆成兩條會讓人
     # 以為是兩台。
-    "MME", "DRA", "SLF", "HSS", "AAA", "SGW", "PGW", "PCEF", "PCRF",
+    "MME", "DRA", "SLF", "HSS", "AAA", "SGW", "PGW", "PCEF", "PCRF", "TDF",
     # SGs 的對端：CS 那一側，排在 EPC 之後、IMS 之前。
     "MSC/VLR",
     # IMS 在最右：接取側的 P-CSCF（Rx 的 AF 貼著它）→ 查詢用的 I/S-CSCF → ENUM → AS →

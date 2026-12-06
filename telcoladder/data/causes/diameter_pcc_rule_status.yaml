@@ -1,0 +1,25 @@
+# PCC-Rule-Status (Gx / Sd) — 3GPP TS 29.212.
+#
+# The state a PCEF / TDF reports for a rule in a Charging-Rule-Report. Names are
+# verbatim from `tshark -G values` (`diameter.PCC-Rule-Status`). No `clause` (not
+# checked by hand). Plain text only.
+
+table: diameter_pcc_rule_status
+spec: "3GPP TS 29.212"
+
+causes:
+  0:
+    name: 'ACTIVE'
+    plain: 'The rule is active: the gateway installed it and it is being enforced.'
+    plain_zh: '規則為啟用狀態：閘道已安裝並正在執行。'
+
+  1:
+    name: 'INACTIVE'
+    plain: 'The rule is inactive: the gateway is not enforcing it. A Rule-Failure-Code normally accompanies this.'
+    plain_zh: '規則為停用狀態：閘道沒有在執行它。通常會附帶 Rule-Failure-Code。'
+
+  2:
+    name: 'TEMPORARY_INACTIVE'
+    plain: 'The rule is temporarily inactive and may become active again, for example while a bearer is being set up.'
+    plain_zh: '規則暫時停用，之後可能再度啟用，例如承載建立期間。'
+

@@ -661,4 +661,158 @@ CATALOG: dict[str, str] = {
         '{n} 條流程帶著不只一個 SUPI，而且只靠 S-TMSI 或 GTPv2-C 序號接在一起 —— 這兩者跨 MME、跨時間都不保證唯一，請確認每一條是否真的是同一個訂戶。',
     '{n} flow segment(s) were joined to their subscriber because an SBI resource id literally contains a SUPI this capture shows elsewhere - the id is assigned by a network function in a format no specification fixes, so this is an inference.':
         '{n} 段流程是因為 SBI 資源 id 裡逐字夾著一個這份擷取檔別處出現過的 SUPI 而接回訂戶的 —— 那個 id 是網元自己配發的，格式沒有任何規範固定，所以這是推論。',
+    'line 1: expected a top-level `applications:` list':
+        '第 1 行：需要最上層的 `applications:` 清單',
+    'line 1: the header must contain a `name` column (columns: name, kind, dpi)':
+        '第 1 行：標頭必須有 `name` 欄（欄位：name、kind、dpi）',
+    '{name} contains a control or non-ASCII byte':
+        '{name} 含有控制字元或非 ASCII 位元組',
+    'the extension must be .yaml, .yml or .csv':
+        '副檔名必須是 .yaml、.yml 或 .csv',
+    '{name} ({kind}) is provisioned but has no entry in the list':
+        '{name}（{kind}）已被核心下發，但清單裡沒有這個名稱',
+    '{name} is not in the list, but equals {entry} after: {how}':
+        '{name} 不在清單裡，但經過「{how}」後與 {entry} 相同',
+    '{name} is provisioned as {kind} but listed as {listed}':
+        '{name} 以 {kind} 下發，但清單裡登記為 {listed}',
+    '{name} is also named by a rejection ({codes})':
+        '{name} 同時被拒絕類的發現指名（{codes}）',
+    'Application mapping against {source} ({count} entries)':
+        '應用對應檢查，對照 {source}（{count} 筆）',
+    'no application identifier was provisioned in this capture':
+        '這份擷取檔裡沒有下發任何應用識別碼',
+    'entry {index} is not a mapping with name / kind / dpi':
+        '第 {index} 筆不是含 name / kind / dpi 的對應',
+    'line {line}: more values than header columns':
+        '第 {line} 行：值的個數比標頭欄位多',
+    'line {line}: `name` is missing or empty':
+        '第 {line} 行：`name` 缺少或是空的',
+    'line {line}: kind {kind!r} is not one of {kinds}':
+        '第 {line} 行：kind {kind!r} 不是 {kinds} 其中之一',
+    'line {line}: {name!r} as {kind} is already listed on line {first}':
+        '第 {line} 行：{name!r}（{kind}）已經在第 {first} 行登記過了',
+    'cannot read the file ({reason})':
+        '讀不了這個檔案（{reason}）',
+    '{name} ({kind}, line {line}) is in the list and was not seen in this capture':
+        '{name}（{kind}，第 {line} 行）在清單裡，但這份擷取檔裡沒看到',
+    'A4 {name} ({kind}, line {line}): not seen in this capture':
+        'A4 {name}（{kind}，第 {line} 行）：這份擷取檔裡沒看到',
+    'not valid YAML ({reason})':
+        '不是有效的 YAML（{reason}）',
+    'nearest entry {entry} ({how})':
+        '最接近的條目 {entry}（{how}）',
+    'DPI application: {dpi}':
+        'DPI 應用：{dpi}',
+    'Trace the policy chain: what the PCRF / PCF decided over Gx, Sd or N7, whether the PGW-U / UPF was told over Sx / N4, and where it stopped. Every verdict is a rule over decoded packets: no network access, no AI, the same output on any machine.':
+        '追蹤策略鏈：PCRF / PCF 在 Gx、Sd 或 N7 上決定了什麼、PGW-U / UPF 有沒有在 Sx / N4 上被告知、卡在哪一跳。每一個判定都是對已解碼封包的規則，不連網、不用 AI，任何機器上輸出都一樣。',
+    'write the result here (default: stdout)':
+        '把結果寫到這裡（預設：stdout）',
+    'Emit JSON instead of text. Same facts, stable field set; policy_version changes only on breaking changes.':
+        '輸出 JSON 而不是文字。事實相同、欄位固定；policy_version 只在不相容變更時才改。',
+    'Mark a hop slower than this many seconds. HOP is one of ccr-cca, rar-raa, tsr-tsa, n7, n4, decision-to-n4. There is no default: without it every latency is listed as a number and none is judged. Repeatable.':
+        '把比這個秒數慢的一跳標出來。HOP 是 ccr-cca、rar-raa、tsr-tsa、n7、n4、decision-to-n4 其中之一。沒有預設值：不給的話每一個延遲只列數字，不做判斷。可重複。',
+    'A YAML or CSV list of the application names your DPI defines (columns: name, kind, dpi). Every name the core provisions in the capture is compared with it. Read locally; no vendor format is assumed.':
+        'YAML 或 CSV 清單，列出你的 DPI 定義的應用名稱（欄位：name、kind、dpi）。擷取檔裡核心下發的每個名稱都會與它比對。只在本機讀取，不假設任何廠商格式。',
+    '--threshold takes HOP=SECONDS where HOP is one of {names}; got {item!r}.':
+        '--threshold 的格式是 HOP=SECONDS，HOP 必須是 {names} 其中之一；收到 {item!r}。',
+    '--threshold {hop}: {value!r} is not a number of seconds.':
+        '--threshold {hop}：{value!r} 不是秒數。',
+    'no policy session shares its UE address and APN':
+        '沒有任何策略 session 與它共用 UE 位址和 APN',
+    'UE address and APN':
+        'UE 位址與 APN',
+    'UE address (APN not stated on both sides)':
+        'UE 位址（兩邊沒有都寫 APN）',
+    'enforcement is not programmed over N4 on this interface':
+        '這個介面的執行不是透過 N4 設定的',
+    'the capture starts after this session did; rules installed before it are not visible':
+        '擷取檔是在這個 session 開始之後才開始的；在那之前裝的規則看不到',
+    'no PFCP session in the capture':
+        '擷取檔裡沒有 PFCP session',
+    'same subscriber flow':
+        '同一條訂戶流程',
+    'the policy session states no UE address':
+        '這個策略 session 沒有寫 UE 位址',
+    'no answer in the capture':
+        '擷取檔裡沒有回應',
+    'Rejected on {hop}: {cause}':
+        '在 {hop} 被拒絕：{cause}',
+    'installed in {message}':
+        '在 {message} 裡安裝',
+    'removed in {message}':
+        '在 {message} 裡移除',
+    '{evidence} in {message}':
+        '{message} 裡的 {evidence}',
+    'ambiguous with other PFCP sessions for {id}':
+        '與 {id} 的其他 PFCP session 分不開',
+    'enforcement not visible: {reason}':
+        '執行端看不到：{reason}',
+    'rule {rule}: rule-level enforcement not visible on the wire':
+        '規則 {rule}：規則層級的執行在線路上看不到',
+    '{iface} is not programmed over N4':
+        '{iface} 不是透過 N4 設定的',
+    '{count} PFCP sessions share this subscriber flow':
+        '{count} 個 PFCP session 共用這條訂戶流程',
+    'no PFCP session with UE address {ip} open at the same time':
+        '沒有同時開著、UE 位址為 {ip} 的 PFCP session',
+    '{count} PFCP sessions share UE address {ip} and APN at the same time':
+        '同一時間有 {count} 個 PFCP session 共用 UE 位址 {ip} 與 APN',
+    'Remove of rule {rule}, which this session never installed':
+        '移除規則 {rule}，但這個 session 從沒安裝過它',
+    'Install of rule {rule} again with exactly the content already installed':
+        '再次安裝規則 {rule}，內容與已安裝的完全相同',
+    'Decided and acknowledged in {message}, but the PFCP session shows no Establishment or Modification after it: {rules}':
+        '在 {message} 裡決定並獲得確認，但 PFCP session 在那之後沒有 Establishment 或 Modification：{rules}',
+    'Rule {rule} was removed in {message} but the PFCP Modification that followed does not deactivate it':
+        '規則 {rule} 在 {message} 裡被移除，但接著的 PFCP Modification 沒有停用它',
+    '{id}: not paired with any Gx / N7 session ({why})':
+        '{id}：沒有與任何 Gx / N7 session 配對（{why}）',
+    'the answer to {message} may be in HTTP/2 headers that could not be decoded':
+        '{message} 的回應可能在解不出來的 HTTP/2 標頭裡',
+    'No answer in the capture to {message}':
+        '擷取檔裡沒有 {message} 的回應',
+    'Rule {rule} reported {status}{failure}':
+        '規則 {rule} 被回報為 {status}{failure}',
+    '{source} {a} on {hop} is {b} on N4 ({how})':
+        '{source} {a}（{hop}）在 N4 上是 {b}（{how}）',
+    'Not visible in this capture:':
+        '這份擷取檔裡看不到：',
+    'Policy chain: {name}':
+        '策略鏈：{name}',
+    '{policy} policy sessions, {n4} PFCP sessions; findings: {findings}':
+        '{policy} 個策略 session、{n4} 個 PFCP session；發現：{findings}',
+    'none':
+        '無',
+    'hops:':
+        '各跳：',
+    'rules:':
+        '規則：',
+    'not paired':
+        '未配對',
+    'rule-level enforcement not visible on the wire':
+        '規則層級的執行在線路上看不到',
+    'enforcement: {id} (paired by {evidence})':
+        '執行端：{id}（依 {evidence} 配對）',
+    'not visible: {what}':
+        '看不到：{what}',
+    'paired with {id}':
+        '與 {id} 配對',
+    'enforcement: ambiguous - {ids} ({reason})':
+        '執行端：分不開 - {ids}（{reason}）',
+    'enforcement: not visible ({reason})':
+        '執行端：看不到（{reason}）',
+    '  SLOW (> {limit} s)':
+        '  偏慢（> {limit} 秒）',
+    'on N4 via {via}':
+        '在 N4 上靠 {via}',
+    'trailing NUL removed':
+        '去掉結尾的 NUL',
+    'surrounding whitespace trimmed':
+        '去掉前後空白',
+    'case folded':
+        '不分大小寫',
+    'separators - _ . unified':
+        '把 - _ . 視為同一種分隔符',
+    'never pushed to N4 (C1)':
+        '從未推到 N4（C1）',
 }

@@ -10,7 +10,7 @@ nothing generated.
 [![CI](https://github.com/gollumw/TelcoLadder/actions/workflows/ci.yml/badge.svg)](https://github.com/gollumw/TelcoLadder/actions/workflows/ci.yml)
 [![PyPI](https://img.shields.io/pypi/v/telcoladder)](https://pypi.org/project/telcoladder/)
 [![Python](https://img.shields.io/pypi/pyversions/telcoladder)](https://pypi.org/project/telcoladder/)
-[![Causes](https://img.shields.io/badge/3GPP_causes-775_verified_against_tshark-2563eb)](#what-it-reads)
+[![Causes](https://img.shields.io/badge/3GPP_causes-802_verified_against_tshark-2563eb)](#what-it-reads)
 [![Oracle](https://img.shields.io/badge/oracle-tshark_4.2_%2F_4.6_in_CI-475569)](#how-it-is-verified)
 [![Offline](https://img.shields.io/badge/runtime-100%25_local%2C_no_network-16a34a)](#air-gapped-by-construction)
 [![License](https://img.shields.io/badge/license-PolyForm_Noncommercial_1.0.0-red)](LICENSE)
@@ -68,11 +68,11 @@ cell cites the frame it came from.
 |---|---|---|
 | **5G core** | NGAP, NAS-5GS, HTTP/2 SBI, PFCP, GTP-U | 206 |
 | **4G / EPC** | S1AP, NAS-EPS, GTPv2-C (S11, S5/S8, N26), SGsAP (SGs) | 236 |
-| **IMS** | SIP (calls, KPIs), Diameter, H.248/MEGACO | 333 |
+| **IMS** | SIP (calls, KPIs), Diameter, H.248/MEGACO | 360 |
 
 Every cause code is resolved through a hand-verified table to the specification
 it comes from, what it means in plain language, and the root causes that
-actually produce it in the field — **775 of them**, every name taken verbatim
+actually produce it in the field — **802 of them**, every name taken verbatim
 from `tshark` and re-checked against it by a test. Nothing is generated: a cause
 the table does not carry is reported as not catalogued, and a clause number is
 printed only where a person transcribed it. Every network function is named
@@ -85,7 +85,7 @@ rather than shown as an IP, with the evidence for that name on hover.
 | Copying UE IDs by hand between windows to follow one subscriber | One subscriber's whole lifetime in one flow: SUPI, 5G-S-TMSI, NGAP and S1AP UE IDs, TEIDs, Call-ID — with keys that are recycled treated as recycled |
 | N2 and SBI in separate captures that never line up | N2, SBI and N4 stitched on one timeline; N4 joins through the GTP-U tunnel endpoint the UPF allocated and NGAP relayed |
 | An N26 handover spread across NGAP, N26, S11 and S1AP | One segment across all four, joined through the S1-U SGW F-TEID the MME copies from Create Session Response into HandoverRequest |
-| A bare cause number and a trip to the spec | 775 causes with the specification named, plain language and field root causes; clauses where a person checked them |
+| A bare cause number and a trip to the spec | 802 causes with the specification named, plain language and field root causes; clauses where a person checked them |
 | RAN and core blaming each other for a dropped context | Every UE context release marked **requested by the RAN** or **ordered by the core** — a wire fact, not an opinion |
 | A procedure that stalls for no visible reason | The gap named when it matches a NAS timer's default (T3560, T3460 …), and failures counted by TAC, cell, DNN and core element |
 | VoLTE Gm signalling hidden inside IPsec ESP | NULL-encrypted ESP is detected and decoded, so the SIP and SDP inside join the subscriber's ladder. ESP that is really encrypted stays unreadable and is counted, not guessed |
@@ -153,7 +153,7 @@ S1AP. The failure mode of a wrong key is two people in one flow with a ladder
 that still renders, so the key shapes are tested against captures built to
 provoke exactly that.
 
-**775 verified causes.** Names from `tshark -G values`, re-checked by tests on
+**802 verified causes.** Names from `tshark -G values`, re-checked by tests on
 every CI platform; two Diameter number spaces kept apart; NGAP and S1AP cause
 groups looked up in the group the message selected. Ordered-sequence rules
 written by people — `#21` followed by `#111` is a key mismatch, not a sequence
@@ -221,9 +221,13 @@ Each of these is a fixture in `tests/fixtures/` you can run yourself.
   is that attach's failure. A Diameter exchange that belongs to no scenario
   stands on its own as an HSS-initiated one — under 4G for S6a/Gx and under IMS
   for Cx/Sh, which the Application-Id decides.
-- **Reads Diameter through the DRA**: S6a/S6d, Cx/Dx, Sh, Rx, Gx, SWx and S6b,
+- **Reads Diameter through the DRA**: S6a/S6d, Cx/Dx, Sh, Rx, Gx, Sd, SWx and S6b,
   roles from who initiates which command, a request seen on both sides of a
   relay shown as one transaction with two hops, a relayed failure counted once.
+- **Traces the policy chain, offline** (`telcoladder policy`): what the PCRF / PCF decided over Gx, Sd or N7, whether
+  the PGW-U / UPF was told over Sx / N4, where it stopped, and whether the names provisioned exist in your DPI's own
+  application list. A rule is linked to N4 only by a byte-equal name, application ID or flow description; a UE
+  address pairs sessions as evidence, never as a key.
 - **Treats a SIP call as a procedure** with time to ring, to answer and talk
   time, who released it and why, and a busy or declined callee as
   `ended-by-user` rather than a failure — a classification that lives in the
@@ -277,8 +281,8 @@ diagram, Mermaid as the output, and a verified explanation of what went wrong.
 - **A fully transparent SCP** that sends no `3gpp-Sbi-Target-apiRoot` is
   indistinguishable from the endpoint and falls back to an unlabelled IP. The
   correct failure direction, and a real gap.
-- **Diameter covers seven interfaces** with roles and curated causes (S6a/S6d,
-  Cx/Dx, Sh, Rx, Gx, SWx, S6b); the rest — Rf included — decode and show their
+- **Diameter covers eight interfaces** with roles and curated causes (S6a/S6d,
+  Cx/Dx, Sh, Rx, Gx, Sd, SWx, S6b); the rest — Rf included — decode and show their
   Application-Id with no role inference. Every Diameter fixture is written from
   RFC 6733, not captured: TCP only, no SCTP, invented timing.
 - **Four behavior rules have no capture behind them.** S10 inter-MME handover,
