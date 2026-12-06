@@ -11,6 +11,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { AlertTriangle, Loader2 } from "lucide-react";
 
 import SessionAnalyzer from "@/components/SessionAnalyzer";
+import { usePolicy } from "@/data/usePolicy";
 import { apiSource } from "@/data/apiSource";
 import { mockSource } from "@/data/mockSource";
 import {
@@ -49,6 +50,9 @@ interface PacketStore {
 export default function App() {
   const lang = useLang(); // 換語言時重新渲染 —— t() 讀的是模組層級的狀態
   const [source] = useState<DataSource>(pickSource);
+  //: 政策鏈路與應用對應（P4）。語言變了整組重取 —— 摘要句是後端用請求語言寫的。
+  const [epoch, setEpoch] = useState(0);
+  const policy = usePolicy(source, `${lang}:${epoch}`);
   const [data, setData] = useState<Dataset | null>(null);
   //: 解析進行中的進度（伺服器算好的文字與百分比）。null＝還沒拿到第一筆。
   const [loadProgress, setLoadProgress] = useState<LoadProgress | null>(null);
@@ -284,6 +288,7 @@ export default function App() {
           setDiameterFlowsError(null);
           setDiameterFlowByHandle({});
           setDiameterDetailByHandle({});
+          setEpoch((n) => n + 1); // 政策鏈路也是用舊規則算的
           setFilterError(null);
           // 總覽也是用舊規則算的 —— 清掉、重取。
           setOverview(null);
@@ -512,6 +517,7 @@ export default function App() {
         diameterCallFlow={diameterHandle ? (diameterFlowByHandle[diameterHandle] ?? null) : null}
         diameterDetail={diameterHandle ? (diameterDetailByHandle[diameterHandle] ?? null) : null}
         onRequestDiameterCallFlow={requestDiameterCallFlow}
+        policy={policy}
         decodeAs={decodeAs}
         decodeAsError={decodeAsError}
         decodeAsBusy={rerunning}

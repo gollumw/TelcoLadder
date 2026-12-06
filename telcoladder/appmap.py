@@ -133,6 +133,14 @@ def load_list(path: Path) -> list[Entry]:
         text = path.read_text(encoding="utf-8-sig")
     except (OSError, UnicodeDecodeError) as exc:
         raise AppListError(path, [_("cannot read the file ({reason})").format(reason=exc)]) from exc
+    return load_text(path, text)
+
+
+def load_text(path: Path | str, text: str) -> list[Entry]:
+    """Validate an application list already read into memory (`path` only names it and picks the format
+    by its extension). The browser hands the list it read in the page to this same function."""
+    path = Path(path)
+    text = text.removeprefix("\ufeff")
     suffix = path.suffix.lower()
     if suffix in (".yaml", ".yml"):
         rows, problems = _rows_yaml(text)
@@ -195,7 +203,8 @@ class AppMapping:
             for code in ([ident.verdict] if ident.verdict != "ok" else []) + ident.flags:
                 out.append({"code": code, "identifier": escape(ident.observed.name), "kind": ident.observed.kind,
                             "hops": ident.observed.hops, "first_frame": ident.observed.frames[0],
-                            "sessions": len(ident.observed.sessions), "summary": self.summary(code, ident)})
+                            "sessions": len(ident.observed.sessions), "session_ids": ident.observed.sessions,
+                            "summary": self.summary(code, ident)})
         for entry in self.not_seen:
             out.append({"code": "A4", "identifier": entry.text, "kind": entry.kind, "list_line": entry.line,
                         "summary": _("{name} ({kind}, line {line}) is in the list and was not seen in this capture").format(
@@ -225,7 +234,8 @@ class AppMapping:
             "findings": self.findings(),
             "identifiers": [{
                 "name": escape(i.observed.name), "kind": i.observed.kind, "hops": i.observed.hops,
-                "first_frame": i.observed.frames[0], "sessions": len(i.observed.sessions),
+                "first_frame": i.observed.frames[0], "frames": i.observed.frames,
+                "sessions": len(i.observed.sessions), "session_ids": i.observed.sessions,
                 "verdict": i.verdict, "flags": i.flags,
                 "matched_entry": ({"name": i.entry.text, "kind": i.entry.kind, "dpi": i.entry.dpi, "line": i.entry.line}
                                   if i.entry else None),

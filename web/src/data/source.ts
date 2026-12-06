@@ -362,6 +362,152 @@ export interface CallRow {
   unattributed: number | null;
 }
 
+// ── 政策鏈路與應用對應（P4）──────────────────────────────────────────
+//
+// **全部由後端算**（`/api/<sid>/policy`、`/appmap`，`telcoladder/policyview.py`）：判定在
+// `policychain`／`appmap`，這裡只有形狀。畫面只排版；沒有任何一個數字或一個「斷了」是瀏覽器算的。
+// 每一份清單都是視窗（offset／limit）加總數 —— 與封包清單同一條規模紀律。
+
+/** 一段的狀態。`ok` 之外都是要看的；`not-visible` 是這份擷取的極限，不是網路的錯，畫面畫成空心。 */
+export type PolicyStatus = "ok" | "rejected" | "unanswered" | "not-pushed" | "mismatch" | "not-visible" | "not-seen";
+
+export interface PolicyStage {
+  stage: "decision" | "push" | "enforcement";
+  status: PolicyStatus;
+  /** 點下去要看的封包（斷在哪、被誰拒絕）。沒有就是空陣列。 */
+  frames: number[];
+  hops: number;
+  /** 這一段最慢的一跳（秒）。沒有跳是 null。這是一個數字，不是「過慢」的判定。 */
+  maxSeconds: number | null;
+  /** 為什麼看不到（`not-visible`／`not-seen` 才有）。 */
+  why: string | null;
+}
+
+export interface PolicyFinding {
+  code: "C1" | "C2" | "C3" | "C4" | "C5" | "C6";
+  frames: number[];
+  summary: string;
+  session: string;
+  /** 只在單條明細才有（規則名、兩邊的位元組、cause 表名稱…）。 */
+  detail?: Record<string, unknown>;
+}
+
+export interface PolicySessionRow {
+  id: string;
+  interface: string;
+  kind: "policy" | "pfcp";
+  supi: string | null;
+  ueIpv4: string | null;
+  apn: string | null;
+  frames: [number, number];
+  pairedWith: string | null;
+  rules: number;
+  chain: PolicyStage[];
+  findings: PolicyFinding[];
+}
+
+export interface PolicyPage {
+  present: boolean;
+  totals: { sessions: number; pfcpSessions: number; rows: number; withFindings: number; findings: Record<string, number> };
+  matched: number;
+  offset: number;
+  limit: number;
+  code: string;
+  sessions: PolicySessionRow[];
+  notVisible: string[];
+  applicationList: { source: string; entries: number } | null;
+}
+
+export interface PolicyHop {
+  hop: string;
+  requestFrame: number;
+  answerFrame: number | null;
+  request: string;
+  answer: string | null;
+  seconds: number | null;
+  outcome: "accepted" | "rejected" | "unanswered";
+}
+
+export interface PolicyRuleEvent {
+  stage: string;
+  hop: string;
+  frame: number;
+  outcome: string | null;
+  text: string;
+}
+
+export interface PolicyRule {
+  name: string;
+  kind: string;
+  n4: string;
+  linkedBy: string[];
+  events: PolicyRuleEvent[];
+}
+
+export interface PolicySessionDetail {
+  kind: "policy" | "pfcp";
+  id: string;
+  interface: string;
+  supi: string | null;
+  ueIpv4: string | null;
+  apn: string | null;
+  frames: [number, number];
+  startInCapture: boolean;
+  enforcement: { pfcpSession: string | null; joinedBy: string | null; ambiguousWith: string[]; whyNot: string | null };
+  chain: PolicyStage[];
+  hops: PolicyHop[];
+  n4Hops: PolicyHop[];
+  findings: PolicyFinding[];
+  rulesTotal: number;
+  rulesOffset: number;
+  rules: PolicyRule[];
+  notVisible: string[];
+}
+
+export interface PolicyChipPage {
+  total: number;
+  offset: number;
+  chips: import("@/lib/types").PolicyChip[];
+}
+
+export interface AppIdentifier {
+  name: string;
+  kind: string;
+  hops: string[];
+  firstFrame: number;
+  frames: number[];
+  sessions: number;
+  sessionIds: string[];
+  /** `ok`、`A1`、`A2`、`A3`；沒選清單時是 null（只列出擷取檔供應了什麼）。 */
+  verdict: string | null;
+  flags: string[];
+  matchedEntry: { name: string; kind: string; dpi: string; line: number } | null;
+  normalisedBy: string[];
+}
+
+export interface AppFinding {
+  code: "A1" | "A2" | "A3" | "A4" | "A5" | "A6";
+  identifier: string;
+  kind: string;
+  hops?: string[];
+  firstFrame?: number;
+  sessionIds?: string[];
+  listLine?: number;
+  summary: string;
+}
+
+export interface AppMapResult {
+  list: { source: string; entries: number } | null;
+  findingsTotal: number;
+  counts: Record<string, number>;
+  matched: number;
+  offset: number;
+  identifiers: AppIdentifier[];
+  notSeen: Array<{ name: string; kind: string; dpi: string; line: number }>;
+  notSeenTotal: number;
+  findings: AppFinding[];
+}
+
 /**
  * 載入中的進度。**文字與百分比都是伺服器算好的**（`viewer._step_progress`）—— 首頁佇列與這裡
  * 畫的是同一個結果。`percent` 是 null 代表這一步讀不出位置，只能報經過秒數，不編一個數字。
@@ -708,6 +854,23 @@ export interface DataSource {
   loadCallLadder(handle: string, full?: boolean): Promise<CallFlow>;
 
   loadDiameterFlows(): Promise<DiameterFlows>;
+
+  /**
+   * 政策鏈路（`/policy`）：整份檔的總數加一個視窗的列。**每個來源都要實作** —— 沒有政策訊息就回
+   * `present: false`，不丟例外：「這份檔沒有 Gx／Sd／N7」是正常狀態，畫面要說得出來。
+   */
+  loadPolicy(offset: number, limit: number, code: string): Promise<PolicyPage>;
+  /** 一條政策鏈路的明細，含一個視窗的規則（`/policy?session=<id>`）。 */
+  loadPolicySession(id: string, rulesOffset: number): Promise<PolicySessionDetail>;
+  /** 一條政策鏈路的梯形圖（`/callflow?policy=<id>`）。與 `loadCallFlow` 同一種 `CallFlow`。 */
+  loadPolicyLadder(id: string): Promise<CallFlow>;
+  /** 一則訊息的規則標記，一個視窗（`/policy-rules`）。梯形圖列只帶前幾個。 */
+  loadPolicyRules(frame: number, offset: number): Promise<PolicyChipPage>;
+  /** 應用對應的結果（`/appmap`）。沒選清單時只列擷取檔供應了哪些識別名稱。 */
+  loadAppMap(offset: number, verdict: string): Promise<AppMapResult>;
+  /** 把使用者在頁面裡選的本機清單檔交給**這台機器上的**程序（記憶體內，不落地、不外送）。 */
+  setAppList(name: string, text: string): Promise<AppMapResult>;
+  clearAppList(): Promise<AppMapResult>;
 
   /**
    * 一條 Diameter 流程，**含逐跳明細**。表格那份刻意不帶（見

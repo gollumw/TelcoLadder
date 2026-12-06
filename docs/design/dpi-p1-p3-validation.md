@@ -1,7 +1,8 @@
 # DPI troubleshooting P1-P3: acceptance record
 
-Scope: policy fields (P1), policy chain `telcoladder policy` (P2), application mapping `--app-list` (P3).
-Design: [dpi-subscriber-mapping.md](dpi-subscriber-mapping.md). P4-P7 are not built.
+Scope: policy fields (P1), policy chain `telcoladder policy` (P2), application mapping `--app-list` (P3), and the
+browser's *Policy* and *Applications* views (P4, last section).
+Design: [dpi-subscriber-mapping.md](dpi-subscriber-mapping.md). P5-P7 are not built.
 
 ## Method
 
@@ -117,10 +118,75 @@ Each change was applied to the code, the named test file run, and the file resto
   identifiers); a dynamic rule's name is not compared. `any` in the list matches every kind.
 * Timing is chosen by the generator, not measured; latencies on these captures prove the arithmetic, not any network.
 * tshark 4.2 (the oldest CI version) may name some PFCP / Diameter fields differently; CI is the check for that.
-* Not built: browser views, MCP tools, RADIUS / binding checks, and `anonymize --pseudonymise-rule-names`.
+* Not built: MCP tools, RADIUS / binding checks, and `anonymize --pseudonymise-rule-names`.
   Rule and application names are kept by default, which is what the anonymiser already does.
 
 ## Test run
 
 - `pytest -q`: see the PR for the final count; the full suite passed (1751 tests) before the last fixture was added.
-- `cd web && npm run build` (`tsc --noEmit` and `vite build`): passes; no web source changed, the committed bundle is unchanged.
+- `cd web && npm run build` (`tsc --noEmit` and `vite build`): passes (P4 changes the web sources; see the last section).
+
+## P4: the browser views
+
+Each of the 16 scenario captures was opened in the browser (`telcoladder serve`, a real Chromium driven by a script that
+clicks and reads the page), the **Policy** tab opened, and every finding chip on the list clicked. For each click the
+check was that the ladder opened and that its inspector named the finding's first frame. The same pass read the
+console: no errors on any page. The list below is the page's own text, not the engine's JSON.
+
+| Capture | Findings the page lists | Chips clicked, ladder opened at that frame | Result |
+|---|---|---|---|
+| `policy-gx-sx-normal` | none | - | **PASS** (no finding, no red box) |
+| `policy-n7-n4-normal` | none | - | **PASS** |
+| `policy-sd-adc` | none | - | **PASS** (enforcement box dashed: not programmed over N4) |
+| `policy-mid-session` | none | - | **PASS** |
+| `policy-ambiguous-join` | none | - | **PASS** (push and enforcement dashed: ambiguous join) |
+| `policy-rule-not-pushed` | C1 | C1 #5 | **PASS** (push box: never pushed) |
+| `policy-n7-not-pushed` | C1 | C1 #6 | **PASS** |
+| `policy-cca-error` | C2 | C2 #2 | **PASS** (decision box rejected; N4 boxes dashed) |
+| `policy-raa-error` | C2 | C2 #6 | **PASS** |
+| `policy-pfcp-rejected` | C2, C3 | C2 #8, C3 #9 | **PASS** (enforcement box rejected) |
+| `policy-n7-inactive` | C2, C3 | C3 #5, C2 #8 | **PASS** (two rows: the inactive rule, and the 404) |
+| `policy-unanswered` | C4, C4 | C4 #5, C4 #6 | **PASS** |
+| `policy-unanswered-decision` | C4 | C4 #5 | **PASS** (decision box: no answer) |
+| `policy-ledger` | C5 x3 | C5 #5, C5 #7, C5 #9,11 | **PASS** |
+| `policy-name-drift` | C6 | C6 #2 | **PASS** (enforcement box: name differs) |
+| `policy-n7-name-drift` | C6 | C6 #2 | **PASS** |
+
+The finding codes on every page equal the matrix above (`tests/test_policyview.py` asserts the same for all 16 captures
+without a browser, and that every finding and stage frame is a frame the ladder opens).
+
+Applications, in the browser: the list is chosen through the page's file picker, and every row was read from the table.
+
+| Capture + list | Result on the page | Ladder from the A-row |
+|---|---|---|
+| `policy-gx-sx-normal` + `apps-complete.yaml` / `apps-complete.csv` | no A-code in the table | - |
+| `policy-n7-n4-normal` + `apps-n7-complete.yaml` | no A-code | - |
+| `policy-gx-sx-normal` + `apps-missing.yaml` | A1 x1 | opened at frame 2 |
+| `policy-gx-sx-normal` + `apps-case.yaml` | A2 x2 | opened at frame 2 |
+| `policy-gx-sx-normal` + `apps-kind.yaml` | A3 x1 | opened at frame 2 |
+| `policy-gx-sx-normal` + `apps-extra.yaml` | A4 x2 ("in the list, not seen in this capture") | - |
+| `policy-pfcp-rejected` + `apps-missing.yaml` | A1 x2, A5 x1 | opened at frame 2 |
+| `policy-name-drift` + `apps-complete.yaml` | A2 x1, A6 x1 (name shown as `Gold-Pass-Std\x00`) | opened at frame 3 |
+| `policy-gx-sx-normal` + `apps-invalid.yaml` | refused, with `line 6`, `line 8`, `line 10` | - |
+
+All of the above also pass without a browser in `tests/test_policyview.py`, which compares the browser's document with
+the CLI's for the same list. Screenshots in the user guide (`docs/images/policy-list.png`, `policy-detail.png`,
+`applications.png`) were taken from these runs, on `policy-pfcp-rejected` and `apps-missing.yaml`.
+
+Mutation checks (change the code, run `tests/test_policyview.py`, restore):
+
+| Mutation | Result |
+|---|---|
+| a never-pushed rule drawn as an accepted push | reddened |
+| a name mismatch drawn as an accepted enforcement | reddened |
+| a capture with no paired PFCP session drawn as a broken chain instead of dashed | reddened |
+| the report cached for the first request's language | reddened |
+
+Checked by hand in the browser as well: Traditional Chinese on both tabs (finding sentences, hop labels, chips, pager),
+and that switching the language reloads the lists. The dark theme was not looked at.
+
+What the views cannot do: they give a latency as a number and never judge it slow (use `--threshold` on the command
+line); a list is not saved between sessions; rule chips are the rules a message states, not a decoded rule definition;
+N7 bodies tshark cannot read have no chips, exactly as they have no findings. No capture here has more than a handful
+of rules, so the paging of rules and chips is verified by windows of size one in `tests/test_policyview.py`, not by a
+long page on screen.

@@ -2,7 +2,7 @@
 
 import { getLang, setLang, t, useLang } from "../i18n";
 import { useEffect, useState } from "react";
-import { Activity, FolderOpen, LayoutList, LayoutDashboard, Binary, Moon, Network, PhoneCall, Sun } from "lucide-react";
+import { Activity, AppWindow, FolderOpen, LayoutList, LayoutDashboard, Binary, Moon, Network, PhoneCall, ShieldCheck, Sun } from "lucide-react";
 import { setTheme, useTheme } from "../theme";
 import { TZ_OFFSETS, formatTzOffset, setTzOffset, useTzOffset } from "../timezone";
 import { cn } from "@/lib/utils";
@@ -14,6 +14,9 @@ import { DiscoveredSessionsPanel } from "./DiscoveredSessionsPanel";
 import { ExecutiveOverview } from "./ExecutiveOverview";
 import { DiameterFlowsView } from "./DiameterFlowsView";
 import { CallsView } from "./CallsView";
+import { PolicyView } from "./PolicyView";
+import { ApplicationsView } from "./ApplicationsView";
+import type { PolicyController } from "@/data/usePolicy";
 
 //: 三層，由淺入深：總覽（誰失敗、為什麼）→ 梯形圖（一個訂戶的信令時序）
 //: → 封包（Wireshark 視圖）。2026-09-05 之前只有後兩層，而且落地在封包清單 ——
@@ -24,7 +27,9 @@ import { CallsView } from "./CallsView";
 //: 以「誰打給誰」為軸。看 VoLTE 的人問的是那個問題。
 //: **按鈕依使用順序排**：總覽 → 封包（Data Mining）→ 三種梯形圖視角。先看誰失敗，再看那一格
 //: 封包，梯形圖是往下鑽的那一層 —— 按鈕順序跟著動線走，不跟著模式被加進來的先後。
-type Mode = "overview" | "flow" | "calls" | "diameter" | "mining";
+//: 第六、七個 `policy`／`apps`（P4）：與 Diameter 同一層、換一個座標系 —— 以「一條政策鏈路」與
+//: 「一個應用識別名稱」為單位，回答「PCRF／PCF 決定的事，PGW-U／UPF 有沒有照做、DPI 認不認得」。
+type Mode = "overview" | "flow" | "calls" | "diameter" | "policy" | "apps" | "mining";
 
 // **這裡是 GUI 與資料之間唯一的接縫（Phase 2 起）。**
 // 移植進來時是 `const { … } = mockData`（靜態 import）。改成 prop 之後這個
@@ -55,6 +60,7 @@ export default function SessionAnalyzer({
   diameterCallFlow,
   diameterDetail,
   onRequestDiameterCallFlow,
+  policy,
   decodeAs,
   decodeAsError,
   decodeAsBusy,
@@ -64,6 +70,8 @@ export default function SessionAnalyzer({
   onLoadMermaid,
   onRequestTree,
 }: {
+  /** 政策鏈路與應用對應（`/policy`、`/appmap`）的取資料狀態。 */
+  policy: PolicyController;
   data: Dataset;
   /** 首屏總覽（`/overview`，全母體）。null＝還在算。 */
   overview: import("@/data/source").Overview | null;
@@ -168,6 +176,12 @@ export default function SessionAnalyzer({
   useEffect(() => {
     if (mode === "diameter" && diameterHandle) onRequestDiameterCallFlow(diameterHandle);
   }, [mode, diameterHandle, onRequestDiameterCallFlow]);
+
+  //: 政策與應用視圖：進來才取。
+  useEffect(() => {
+    if (mode === "policy") policy.ensure();
+    if (mode === "apps") policy.ensureApp();
+  }, [mode, policy]);
 
   /**
    * 開另一份擷取檔 —— 回首頁，那裡才有真正的入口（拖放、選檔、貼路徑）。
@@ -303,6 +317,28 @@ export default function SessionAnalyzer({
               </button>
               <button
                 type="button"
+                onClick={() => setMode("policy")}
+                className={cn(
+                  "flex items-center gap-1.5 rounded px-3 py-1.5 text-xs font-medium transition-colors",
+                  mode === "policy" ? "bg-signal-cyan-bg text-signal-cyan border border-signal-cyan-border shadow-sm" : "text-fg-dim hover:text-fg-muted",
+                )}
+              >
+                <ShieldCheck className="h-3.5 w-3.5" />
+                {t("Policy")}
+              </button>
+              <button
+                type="button"
+                onClick={() => setMode("apps")}
+                className={cn(
+                  "flex items-center gap-1.5 rounded px-3 py-1.5 text-xs font-medium transition-colors",
+                  mode === "apps" ? "bg-signal-cyan-bg text-signal-cyan border border-signal-cyan-border shadow-sm" : "text-fg-dim hover:text-fg-muted",
+                )}
+              >
+                <AppWindow className="h-3.5 w-3.5" />
+                {t("Applications")}
+              </button>
+              <button
+                type="button"
                 onClick={() => setMode("diameter")}
                 className={cn(
                   "flex items-center gap-1.5 rounded px-3 py-1.5 text-xs font-medium transition-colors",
@@ -414,6 +450,28 @@ export default function SessionAnalyzer({
             onSelectFrame={setSelectedFrame}
             treeByFrame={treeByFrame}
             onRequestTree={onRequestTree}
+            onViewInDataMining={handleViewInDataMining}
+          />
+        ) : mode === "policy" ? (
+          <PolicyView
+            policy={policy}
+            correlationEntries={correlationEntries}
+            rawPackets={rawPackets}
+            identities={sessionIdentities}
+            selectedFrame={selectedFrame}
+            onSelectFrame={setSelectedFrame}
+            treeByFrame={treeByFrame}
+            onRequestTree={onRequestTree}
+            onViewInDataMining={handleViewInDataMining}
+          />
+        ) : mode === "apps" ? (
+          <ApplicationsView
+            policy={policy}
+            onOpenSession={(id, frame) => {
+              policy.open(id);
+              setSelectedFrame(frame);
+              setMode("policy");
+            }}
             onViewInDataMining={handleViewInDataMining}
           />
         ) : mode === "mining" ? (

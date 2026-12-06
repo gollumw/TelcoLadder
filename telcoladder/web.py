@@ -57,7 +57,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlsplit
 
-from telcoladder import i18n
+from telcoladder import i18n, policyview
 from telcoladder.chrome import CHROME_CSS, esc
 from telcoladder.identities import parse_flow_handle, parse_identity
 from telcoladder.i18n import _
@@ -408,6 +408,40 @@ class _Handler(BaseHTTPRequestHandler):
             ))
         elif not post and action == "overview":
             self._send_json(overview_json(session))
+        elif not post and action == "policy":
+            # `?session=<id>` 只取那一條（含規則視窗）；不給就是整份的總數加一個視窗。
+            handle = (query.get("session") or [""])[0]
+            if handle:
+                payload = policyview.session_json(
+                    session, handle,
+                    rules_offset=self._int_param(query, "rules_offset", 0),
+                    rules_limit=self._int_param(query, "rules_limit", 25))
+            else:
+                payload = policyview.policy_json(
+                    session, offset=self._int_param(query, "offset", 0),
+                    limit=self._int_param(query, "limit", 50), code=(query.get("code") or [""])[0] or None)
+            self._send_json(payload, HTTPStatus.BAD_REQUEST if "error" in payload else HTTPStatus.OK)
+        elif not post and action == "policy-rules":
+            frame = self._int_param(query, "frame", 0)
+            if frame <= 0:
+                self._send_json({"error": _('Invalid frame parameter.')}, HTTPStatus.BAD_REQUEST)
+                return
+            self._send_json(policyview.rules_page(
+                session, frame, offset=self._int_param(query, "offset", 0),
+                limit=self._int_param(query, "limit", 50)))
+        elif not post and action == "appmap":
+            self._send_json(policyview.appmap_json(
+                session, offset=self._int_param(query, "offset", 0),
+                limit=self._int_param(query, "limit", 100), verdict=(query.get("verdict") or [""])[0] or None))
+        elif post and action == "appmap":
+            # 清單是使用者在頁面裡選的本機檔案：只送到這台機器上的這個程序，留在記憶體、不落地。
+            form = self._read_form()
+            if (form.get("clear") or [""])[0]:
+                self._send_json(policyview.clear_app_list(session))
+                return
+            payload = policyview.set_app_list(
+                session, (form.get("name") or ["list"])[0], (form.get("text") or [""])[0])
+            self._send_json(payload, HTTPStatus.BAD_REQUEST if "error" in payload else HTTPStatus.OK)
         elif not post and action == "ipsec":
             self._send_json(ipsec_json(session))
         elif not post and action == "calls":
@@ -426,6 +460,13 @@ class _Handler(BaseHTTPRequestHandler):
                 # `full=1`：完整端到端（H.248、Diameter、ENUM）。預設只有 SIP 各腿。
                 full = (query.get("full") or [""])[0] in ("1", "true")
                 payload = callflow_json(session, None, call=call_handle, full=full)
+                status = HTTPStatus.BAD_REQUEST if "error" in payload else HTTPStatus.OK
+                self._send_json(payload, status)
+                return
+            policy_handle = (query.get("policy") or [""])[0]
+            if policy_handle:
+                # 第五種把手：`policy=gx:…`，`/policy` 表上那一列。
+                payload = callflow_json(session, None, policy=policy_handle)
                 status = HTTPStatus.BAD_REQUEST if "error" in payload else HTTPStatus.OK
                 self._send_json(payload, status)
                 return

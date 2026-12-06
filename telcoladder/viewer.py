@@ -51,7 +51,8 @@ from telcoladder import ipsec as ipsecmod
 from telcoladder import activity as activitymod
 from telcoladder.render_mermaid import render_all
 from telcoladder.diameterflows import flows_json as diameter_flows_json_for
-from telcoladder.callflow import SLOW_GAP, call_events, diameter_events, events  # noqa: F401 —— SLOW_GAP re-export
+from telcoladder import policyview
+from telcoladder.callflow import SLOW_GAP, call_events, diameter_events, events, policy_events  # noqa: F401 —— SLOW_GAP re-export
 from telcoladder.nf import resolve_roles_with_basis, role_contradictions
 
 #: 允許提供的靜態檔 → Content-Type。**這就是白名單本身。**
@@ -704,6 +705,7 @@ def callflow_json(
     session: Session, supi: str | None = None, *,
     identity: "IdKey | None" = None, flow_ids: "list[int] | None" = None,
     diameter: str | None = None, call: str | None = None, full: bool = False,
+    policy: str | None = None,
 ) -> dict:
     """一個訂戶的**逐訊息**時序資料 —— 梯形圖要的東西。
 
@@ -734,6 +736,10 @@ def callflow_json(
     if call is not None:
         # 第五條入口：**一通電話**（`/calls` 表上那一列）。同一段渲染。
         result = call_events(analysis, call, wire=session.wire, full=full)
+    elif policy is not None:
+        # 第六條入口：**一條政策鏈路**（`/policy` 表上那一列）。同一段渲染。
+        report = policyview.report_for(session)
+        result = policy_events(analysis, report, policy, wire=session.wire)
     elif diameter is not None:
         # 第四條入口：**一條 Diameter 流程**（`/diameter-flows` 表上那一列）。
         # 同一段渲染、同一種 JSON —— DRA 視圖不另養一份梯形圖。

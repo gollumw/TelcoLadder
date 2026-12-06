@@ -25,7 +25,26 @@ import { t } from "../i18n";
 import { mockData } from "@/lib/mock-data";
 import { computeDiscoveredSessions, matchesDisplayFilter } from "@/lib/utils";
 
-import type { Calls, DataSource, LoadProgress, Ipsec, Dataset, DiameterFlows, Overview, OverviewCause, PacketPage } from "./source";
+import type {
+  AppMapResult,
+  CallFlow,
+  Calls,
+  DataSource,
+  LoadProgress,
+  Ipsec,
+  Dataset,
+  DiameterFlows,
+  Overview,
+  OverviewCause,
+  PacketPage,
+  PolicyChipPage,
+  PolicyPage,
+  PolicySessionDetail,
+} from "./source";
+
+function emptyAppMap(): AppMapResult {
+  return { list: null, findingsTotal: 0, counts: {}, matched: 0, offset: 0, identifiers: [], notSeen: [], notSeenTotal: 0, findings: [] };
+}
 
 export function mockSource(): DataSource {
   // 兩個條件分開存，語意與後端的 `filter_frames` / `identity_frames` 相同：
@@ -204,6 +223,45 @@ export function mockSource(): DataSource {
         endpoints: {},
         totals: { flows: 0, sessions: 0, peer: 0, relayed: 0, failures: 0, unanswered: 0 },
       };
+    },
+
+    async loadPolicy(): Promise<PolicyPage> {
+      // 範例資料沒有政策訊息：回誠實的空頁，不丟例外。
+      return {
+        present: false,
+        totals: { sessions: 0, pfcpSessions: 0, rows: 0, withFindings: 0, findings: {} },
+        matched: 0,
+        offset: 0,
+        limit: 0,
+        code: "",
+        sessions: [],
+        notVisible: [],
+        applicationList: null,
+      };
+    },
+
+    async loadPolicySession(id: string): Promise<PolicySessionDetail> {
+      throw new Error(t("Sample data has no policy session {id}.", { id }));
+    },
+
+    async loadPolicyLadder(id: string): Promise<CallFlow> {
+      throw new Error(t("Sample data has no policy session {id}.", { id }));
+    },
+
+    async loadPolicyRules(): Promise<PolicyChipPage> {
+      return { total: 0, offset: 0, chips: [] };
+    },
+
+    async loadAppMap(): Promise<AppMapResult> {
+      return emptyAppMap();
+    },
+
+    async setAppList(): Promise<AppMapResult> {
+      throw new Error(t("Sample data has no application identifiers to compare."));
+    },
+
+    async clearAppList(): Promise<AppMapResult> {
+      return emptyAppMap();
     },
 
     async loadDiameterFlow(handle: string) {

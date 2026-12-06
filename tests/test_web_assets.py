@@ -95,6 +95,11 @@ _OURS = {
     "src/lib/behaviorLabels.ts",
     "src/lib/kpiThresholds.ts",
     "src/components/SettingsModal.tsx",
+    # 政策鏈路與應用對應（P4）—— 設計實驗場沒有這兩面；它們只排版後端 `/policy`、`/appmap` 的事實。
+    "src/components/PolicyView.tsx",
+    "src/components/PolicyParts.tsx",
+    "src/components/ApplicationsView.tsx",
+    "src/data/usePolicy.ts",
 }
 
 
