@@ -181,7 +181,7 @@ def test_other_diameter_interfaces_carry_no_policy_facts():
         assert (m.policy is not None) == (m.detail.get("reference_point") == "Gx"), m.label
 
 
-# ── Subscription-Id type 1 -> SUPI (owner decision 6) ────────────────
+# ── Subscription-Id type 1 -> SUPI ────────────────
 
 
 def test_subscription_id_type_1_is_the_subscriber_and_nothing_else_is():
@@ -193,7 +193,7 @@ def test_subscription_id_type_1_is_the_subscriber_and_nothing_else_is():
     assert _as_list(layers["diameter"])[0]["diameter_diameter_Subscription-Id-Data"] == "001010000000001"
 
 
-#: Every fixture that carries Diameter. `Subscription-Id` type 1 is a subscriber key now; the owner's
+#: Every fixture that carries Diameter. `Subscription-Id` type 1 is a subscriber key now; the
 #: condition was that it must not change the flow count of any existing capture. Checked on all 28 existing
 #: fixtures before it landed (identical flow counts and message distribution); these are the ones that carry
 #: Diameter, kept as a standing check that no SUPI is split over two flows or merged with another.

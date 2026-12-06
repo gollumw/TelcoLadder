@@ -1,0 +1,8 @@
+# Synthetic list for the policy-n7-n4-normal capture.
+applications:
+  - name: video-streaming-std
+    kind: tdf-app
+    dpi: StreamingVideo
+  - name: VOIP_APP_01
+    kind: tdf-app
+    dpi: VoIP

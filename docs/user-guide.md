@@ -727,8 +727,8 @@ normal and nothing says which frames it dropped.
   vendor changes the service mix, path shapes, and SBI ports — the
   symptom is a shorter diagram, not an error. A real capture that fails
   to decode is a valuable sample (§6's last row).
-- **Diameter covers seven interfaces**: S6a/S6d, Cx/Dx, Gx (2026-08-23)
-  and Rx, Sh, S6b, SWx (2026-09-05),
+- **Diameter covers eight interfaces**: S6a/S6d, Cx/Dx, Gx (2026-08-23),
+  Rx, Sh, S6b, SWx (2026-09-05) and Sd (2026-12-06),
   plus the base messages (CER/DWR/DPR). These have NE role inference
   (AF, AS, AAA, PGW join the role vocabulary); the remaining 3GPP
   applications resolve their Application-Id and show command names, but
@@ -1177,3 +1177,137 @@ Two things to know before you send the file:
 Keep the key if you expect to send a second capture from the same network;
 without it the two files cannot be lined up. The key is never written to disk
 by the tool.
+
+
+## 12. Tracing a policy chain (`policy`)
+
+A DPI node, a PGW-U or a UPF enforces policy that the core decided elsewhere. When it misbehaves the cause
+is mostly not inside it: the decision was refused, was never sent, was never answered, or arrived under a
+different name. `telcoladder policy` lines the hops up and says which one.
+
+```bash
+telcoladder policy capture.pcap                       # text
+telcoladder policy capture.pcap --json                # same facts, stable fields (policy_version)
+telcoladder policy capture.pcap --threshold ccr-cca=0.5 --threshold decision-to-n4=1
+telcoladder policy capture.pcap --app-list my-dpi-apps.yaml
+```
+
+It reads **Gx and Sd** (CCR / CCA, RAR / RAA, TSR / TSA: Charging-Rule-Install / Remove / Report, ADC rules,
+TDF-Application-Identifier, UE address, APN), **N7** (`npcf-smpolicycontrol`: `pccRules` with `appId` and
+`flowInfos`, `ruleReports`) and **Sx / N4** (PDR flow descriptions and Application IDs, Activate /
+Deactivate Predefined Rules, the cause with its Failed Rule ID and Offending IE).
+
+### What it says
+
+| Code | Meaning |
+|---|---|
+| C1 | **decided, not pushed**: the policy function installed or removed a rule and was acknowledged, the PFCP session is in the capture, and no Establishment / Modification follows |
+| C2 | **rejected at a hop**: a Result-Code or Experimental-Result, an N7 4xx / 5xx, or a PFCP cause of 64 or more, with the cause table's name |
+| C3 | **reported inactive**: a Charging-Rule-Report or N7 `ruleReports` says INACTIVE with a failure code (or INACTIVE for a rule the ledger holds active) |
+| C4 | **unanswered**: a request with no answer in the capture (checked against tshark's own request / answer matching) |
+| C5 | **ledger inconsistency**: a remove of a rule this session never installed; an install identical to one already active; a rule removed at the policy hop that the next PFCP Modification does not deactivate |
+| C6 | **a name that differs between hops** only by case, surrounding whitespace or a trailing NUL, with both byte strings shown escaped |
+
+Latencies (CCR to CCA, RAR to RAA, decision to the first PFCP request, PFCP request to response, N7 request to
+response) are listed as numbers. **There is no default threshold**: `--threshold HOP=SECONDS` decides what
+is slow, and only then is a hop marked.
+
+### What it will not claim
+
+* **A rule is linked to N4 only by a name both sides state byte for byte**: a predefined rule's name, an
+  application identifier, a flow description. A dynamic rule's own name is not on N4, so a rule with none of those
+  is reported as *rule-level enforcement not visible on the wire*; the PFCP Modification that followed it is
+  session-level evidence only. No matching on precedence or QoS.
+* **A UE address is evidence, not a key.** Gx and N4 are paired when the UE address, the APN and the time agree
+  and exactly one PFCP session qualifies; with two, they are reported as ambiguous and nothing is paired. The
+  address never joins flows.
+* **Not in the capture is not a finding.** No PFCP session means C1 cannot be asked; a capture that starts
+  mid-session holds rules whose install it never saw, and the ledger checks do not fire for them. A request whose
+  answer may sit in HTTP/2 headers that could not be decoded is not reported as unanswered.
+* It cannot tell a lost answer from an answer missing from the capture, and it says nothing about timing
+  between two capture points whose clocks it cannot compare.
+
+### An example, verbatim
+
+The capture: Gx and Sx only. A RAR installs a new dynamic rule, the PCEF acknowledges it, and the PGW-U never
+hears about it.
+
+```text
+Policy chain: capture.pcap
+1 policy sessions, 1 PFCP sessions; findings: C1 x1
+
+[gx] gx:pgw01.epc.mnc001.mcc001.3gppnetwork.org;1000;1;001010000000001  SUPI 001010000000001 UE 192.0.2.100 APN internet.test
+  enforcement: n4:4097,8193 (paired by UE address and APN)
+  hops:
+    f1 CCR-I -> f2 CCA-I  0.012 s  accepted
+    f5 RAR -> f6 RAA  0.010 s  accepted
+    f7 CCR-T -> f8 CCA-T  0.012 s  accepted
+    f2 CCA-I -> f3 Establishment request  0.018 s  accepted
+  rules:
+    video-streaming-std (pcc-rule) - on N4 via SDF Filter
+      f2 decided [accepted] installed in CCA-I
+      f3 pushed SDF Filter in Establishment request
+      f4 enforced [accepted] Establishment response
+    gold-pass-std (predefined) - on N4 via Activate Predefined Rules
+      f2 decided [accepted] installed in CCA-I
+      f3 pushed Activate Predefined Rules in Establishment request
+      f4 enforced [accepted] Establishment response
+    voip-detect (pcc-rule) - on N4 via Application ID
+      f2 decided [accepted] installed in CCA-I
+      f3 pushed Application ID in Establishment request
+      f4 enforced [accepted] Establishment response
+    gaming-detect (pcc-rule) - never pushed to N4 (C1)
+      f5 decided [accepted] installed in RAR
+      f6 answered [accepted] RAA
+  C1 f5: Decided and acknowledged in RAR, but the PFCP session shows no Establishment or Modification after it: gaming-detect
+```
+
+### Checking the names against your DPI (`--app-list`)
+
+Once the signalling is healthy, the next question is whether the names the core provisions exist in your DPI's own
+application definitions. Write them down from your DPI's configuration (no vendor format is parsed or assumed):
+
+```yaml
+applications:
+  - name: gold-pass-std          # the name as the core provisions it
+    kind: predefined-rule        # predefined-rule | rule-base | pcc-rule | adc | tdf-app | pfcp-app-id | any
+    dpi: GoldPass                # the DPI's own application name; shown, never compared
+```
+
+A CSV with the columns `name,kind,dpi` works the same. A list with a duplicate, an empty name or an unknown kind is
+refused with every offending line number.
+
+| Code | Meaning |
+|---|---|
+| A1 | provisioned in the capture, no entry with that name |
+| A2 | not byte-equal to an entry but equal after a **named** normalisation (case, surrounding whitespace, trailing NUL, `-` `_` `.` as one separator); never an edit-distance guess |
+| A3 | the name matches but it was provisioned as another kind than the list says |
+| A4 | in the list, not provisioned **in this capture** (a capture covers the sessions it holds, not the network) |
+| A5 | an A1 / A2 / A3 name that a rejection (C2 / C3) also names: the mismatch demonstrably matters |
+| A6 | the name holds a control or non-ASCII byte, shown escaped |
+
+A dynamic rule's own name is not compared: its definition travels with it. An application identifier seen on Gx and
+again on N4 is one identifier on two hops.
+
+```text
+Application mapping against apps-case.yaml (2 entries)
+  gold-pass-std (predefined-rule; gx, n4; f2): A2
+    nearest entry Gold-Pass-Std (case folded)
+  VOIP_APP_01 (tdf-app; gx, n4; f2): A2
+    nearest entry VOIP-APP-01 (separators - _ . unified)
+```
+
+### Offline guarantee
+
+The policy chain and the application check run on your machine, from the capture file and your list, and need no
+account, no AI and no network access. Their verdicts are deterministic rules over decoded packets: the same input
+gives the same output anywhere. What the tests actually pin, and no more than that:
+
+* no module of the tool imports a library that can open an outbound connection (`socket`, `ssl`, `urllib.request`,
+  `http.client`, `requests`, `httpx`, …); the three policy modules import only the standard library, PyYAML and this package;
+* the browser bundle names no absolute URL that it loads; the page talks only to the local server, which listens on
+  `127.0.0.1` unless you say otherwise;
+* the MCP server is a separate subcommand (`telcoladder mcp`) that does nothing unless an agent client you installed
+  spawns it, and `policy` is not available through it. Nothing here needs it.
+
+Nothing is claimed about `tshark` itself beyond the fact that the tool runs it locally on the path you give it.

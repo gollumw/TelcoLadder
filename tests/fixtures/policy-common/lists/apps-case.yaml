@@ -1,0 +1,8 @@
+# gold-pass-std in another case, VOIP_APP_01 with a hyphen where the core sends an underscore.
+applications:
+  - name: Gold-Pass-Std
+    kind: predefined-rule
+    dpi: GoldPass
+  - name: VOIP-APP-01
+    kind: tdf-app
+    dpi: VoIP
