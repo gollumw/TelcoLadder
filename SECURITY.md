@@ -14,8 +14,8 @@ it.
 
 ## Supported versions
 
-Security fixes land on the latest release (currently 0.5) and on `master`.
-Earlier releases (0.1 – 0.4) do not receive backports; upgrade to the latest
+Security fixes land on the latest release (currently 0.6) and on `master`.
+Earlier releases (0.1 – 0.5) do not receive backports; upgrade to the latest
 release.
 
 ## What the attack surface actually is
