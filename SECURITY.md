@@ -14,7 +14,9 @@ it.
 
 ## Supported versions
 
-There are no tagged releases yet. Only the `master` branch is supported.
+Security fixes land on the latest release (currently 0.5) and on `master`.
+Earlier releases (0.1 – 0.4) do not receive backports; upgrade to the latest
+release.
 
 ## What the attack surface actually is
 
