@@ -13,7 +13,7 @@ nothing generated.
 [![Causes](https://img.shields.io/badge/3GPP_causes-802_verified_against_tshark-2563eb)](#what-it-reads)
 [![Oracle](https://img.shields.io/badge/oracle-tshark_4.2_%2F_4.6_in_CI-475569)](#how-it-is-verified)
 [![Offline](https://img.shields.io/badge/runtime-100%25_local%2C_no_network-16a34a)](#air-gapped-by-construction)
-[![License](https://img.shields.io/badge/license-PolyForm_Noncommercial_1.0.0-red)](LICENSE)
+[![License](https://img.shields.io/badge/license-dual%3A_PolyForm_Noncommercial_%2F_commercial-red)](LICENSING.md)
 
 For core-network SRE and R&D, RAN/core interoperability test, and third-line
 troubleshooting at vendors and operators. It assumes you already read
@@ -387,13 +387,14 @@ Found a vulnerability? [`SECURITY.md`](SECURITY.md) — not a public issue.
 
 ## License
 
-PolyForm Noncommercial License 1.0.0. See [LICENSE](LICENSE).
+TelcoLadder is dual-licensed. See [LICENSING.md](LICENSING.md).
 
-Free for personal, non-commercial, and educational research use. Commercial
-deployment, commercial distribution, or embedding into for-profit offerings
-requires a separate commercial licence: open a GitHub issue titled
-"Commercial licence" or contact the maintainer through the repository, and
-expect a reply on terms rather than a form.
+- **Noncommercial use is free** under the
+  [PolyForm Noncommercial License 1.0.0](LICENSE): personal study, research,
+  teaching, and use by nonprofits, educational and public institutions.
+- **Commercial use needs a commercial licence** - for example use at a
+  company, operator, vendor or consultancy, or inside a for-profit offering.
+  Contact details are in [LICENSING.md](LICENSING.md).
 
 Release 0.1.0 was published under Apache-2.0 and remains available under those
 terms. Third-party material keeps its own licence: the browser bundle's

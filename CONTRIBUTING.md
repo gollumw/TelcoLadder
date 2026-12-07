@@ -173,8 +173,9 @@ with their reasons. Issues and pull requests in either language are fine.
 
 **There is no CLA to sign.** A contribution you intentionally submit for
 inclusion is accepted under the same PolyForm Noncommercial 1.0.0 terms as the
-rest of the project. Because that licence is noncommercial, the maintainer may
-offer the project under separate commercial terms; contributions are accepted
+rest of the project. Because the project is dual-licensed (see
+[LICENSING.md](LICENSING.md)), the maintainer may offer it under separate
+commercial terms; contributions are accepted
 on the understanding that they may be included in such an offering. If that is
 not acceptable to you, say so in the PR before it is merged.
 
