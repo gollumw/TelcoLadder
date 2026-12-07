@@ -39,9 +39,9 @@ the LICENSE and write to the maintainer before you start; do not assume.
 
 ## Getting a commercial licence
 
-Contact the maintainer through <https://georgereads.com/about/> and describe
-your organisation and how you intend to use TelcoLadder. Terms are agreed
-individually.
+Contact the maintainer through the contact page,
+<https://georgereads.com/contact/>, and describe your organisation and how you
+intend to use TelcoLadder. Terms are agreed individually.
 
 ## Other notes
 
