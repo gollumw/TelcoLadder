@@ -387,13 +387,14 @@ Found a vulnerability? [`SECURITY.md`](SECURITY.md) — not a public issue.
 
 ## License
 
-PolyForm Noncommercial License 1.0.0. See [LICENSE](LICENSE).
+TelcoLadder is dual-licensed. See [LICENSING.md](LICENSING.md).
 
-Free for personal, non-commercial, and educational research use. Commercial
-deployment, commercial distribution, or embedding into for-profit offerings
-requires a separate commercial licence: open a GitHub issue titled
-"Commercial licence" or contact the maintainer through the repository, and
-expect a reply on terms rather than a form.
+- **Noncommercial use is free** under the
+  [PolyForm Noncommercial License 1.0.0](LICENSE): personal study, research,
+  teaching, and use by nonprofits, educational and public institutions.
+- **Commercial use needs a commercial licence** - for example use at a
+  company, operator, vendor or consultancy, or inside a for-profit offering.
+  Contact details are in [LICENSING.md](LICENSING.md).
 
 Release 0.1.0 was published under Apache-2.0 and remains available under those
 terms. Third-party material keeps its own licence: the browser bundle's

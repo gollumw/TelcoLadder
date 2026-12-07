@@ -87,7 +87,7 @@ jobs:
           $out = "TelcoLadder-Windows-x64"
           New-Item -ItemType Directory -Path $out | Out-Null
           Copy-Item -Recurse dist/telcoladder/* $out/
-          Copy-Item LICENSE, NOTICE, README.md $out/
+          Copy-Item LICENSE, LICENSING.md, NOTICE, README.md $out/
           Copy-Item packaging/check-environment.cmd $out/
           Copy-Item packaging/PORTABLE-README.txt $out/README-PORTABLE.txt
 

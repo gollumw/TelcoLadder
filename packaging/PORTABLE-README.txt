@@ -25,9 +25,9 @@ Use
   nothing is copied and nothing leaves this machine.
 
 Licence
-  TelcoLadder: PolyForm Noncommercial License 1.0.0 (LICENSE). Free for
-  personal, non-commercial and educational research use; commercial deployment
-  requires a separate commercial licence - see README.md.
+  TelcoLadder is dual-licensed (see LICENSING.md). Noncommercial use is free
+  under the PolyForm Noncommercial License 1.0.0 (LICENSE); commercial use
+  requires a separate commercial licence.
   This folder also contains the CPython runtime (PSF License) and PyYAML (MIT),
   redistributed under their own terms; the browser bundle's third-party
   packages are listed in NOTICE.
