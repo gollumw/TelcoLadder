@@ -13,7 +13,7 @@ nothing generated.
 [![Causes](https://img.shields.io/badge/3GPP_causes-802_verified_against_tshark-2563eb)](#what-it-reads)
 [![Oracle](https://img.shields.io/badge/oracle-tshark_4.2_%2F_4.6_in_CI-475569)](#how-it-is-verified)
 [![Offline](https://img.shields.io/badge/runtime-100%25_local%2C_no_network-16a34a)](#air-gapped-by-construction)
-[![License](https://img.shields.io/badge/license-PolyForm_Noncommercial_1.0.0-red)](LICENSE)
+[![License](https://img.shields.io/badge/license-dual%3A_PolyForm_Noncommercial_%2F_commercial-red)](LICENSING.md)
 
 For core-network SRE and R&D, RAN/core interoperability test, and third-line
 troubleshooting at vendors and operators. It assumes you already read
