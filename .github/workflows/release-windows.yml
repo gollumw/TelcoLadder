@@ -110,7 +110,7 @@ jobs:
         shell: pwsh
         run: Compress-Archive -Path TelcoLadder-Windows-x64 -DestinationPath TelcoLadder-Windows-x64.zip
 
-      - uses: actions/upload-artifact@v6
+      - uses: actions/upload-artifact@v7
         with:
           name: TelcoLadder-Windows-x64
           path: TelcoLadder-Windows-x64.zip
